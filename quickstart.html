@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quick Start — GoMilterD</title>
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a href="index.html" class="brand">
+        <span class="go">Go</span><span class="bl">Milter</span><span class="d">D</span>
+      </a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="index.html#features">Features</a></li>
+          <li><a href="index.html#modules">Modules</a></li>
+          <li><a href="index.html#compare">Compare</a></li>
+          <li><a href="quickstart.html" class="active">Quick Start</a></li>
+          <li><a href="docs.html">Docs</a></li>
+          <li><a href="https://github.com/emailabuse-net/gomilterd/" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="docs-layout">
+    <!-- Sticky Sidebar -->
+    <aside class="docs-sidebar">
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Quick Start</div>
+        <ul>
+          <li><a href="#prerequisites">1. Prerequisites</a></li>
+          <li><a href="#build">2. Download &amp; Build</a></li>
+          <li><a href="#config">3. Minimal Config</a></li>
+          <li><a href="#postfix">4. Wire Into Postfix</a></li>
+          <li><a href="#reload">5. Test Hot-Reload</a></li>
+          <li><a href="#next-steps">Next Steps</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Main Quick Start Content -->
+    <article class="docs-content">
+      <span class="badge badge-orange" style="margin-bottom: 0.65rem;">QUICK START &middot; 3 MINUTES</span>
+      <h1>Up and Running with GoMilterD</h1>
+      <p>
+        GoMilterD compiles to a single static binary with zero runtime dependencies. Follow these
+        steps to build the daemon, enable core email authentication (IPRev, SPF, DKIM, DMARC,
+        <code>Authentication-Results</code>), and attach it to Postfix.
+      </p>
+
+      <h2 id="prerequisites">1. Prerequisites</h2>
+      <ul>
+        <li>Linux (<code>amd64</code> / <code>arm64</code>)</li>
+        <li>Go 1.26 or newer (for building from source)</li>
+        <li>Postfix or Sendmail (Milter protocol v6)</li>
+      </ul>
+
+      <h2 id="build">2. Download &amp; Build</h2>
+      <p>Clone the repository and compile the binary from <code>cmd/gomilterd</code>:</p>
+      <pre><code>git clone https://github.com/emailabuse-net/gomilterd.git
+cd gomilterd
+go build -o gomilterd ./cmd/gomilterd
+sudo install -m 755 gomilterd /usr/local/bin/gomilterd</code></pre>
+
+      <h2 id="config">3. Create a Minimal <code>gomilterd.yaml</code></h2>
+      <div class="callout">
+        <strong>Migrating existing milters?</strong> Run
+        <code>sudo python3 convert.py -o /etc/gomilterd/gomilterd.yaml</code> to auto-import
+        your Postfix/Sendmail RBLs and existing OpenDKIM, OpenDMARC, OpenARC, SPF, ClamAV, or
+        greylist configs. See <a href="docs.html#migration">Migrating Existing Milters</a> for
+        CLI flags and details.
+      </div>
+      <p>Or create <code>/etc/gomilterd/gomilterd.yaml</code> from scratch with core authentication enabled:</p>
+      <pre><code>network: "unix"
+address: "/var/run/gomilterd/gomilterd.sock"
+max_connections: 1024
+
+authserv_id: "mx.example.com"
+
+resolvers:
+  - "127.0.0.1:53"
+timeout_ms: 3000
+
+trusted_networks:
+  - "127.0.0.0/8"
+  - "::1/128"
+
+pre_flight_check: true
+
+iprev:
+  enabled: true
+  auth_results: true
+
+spf:
+  enabled: true
+  auth_results: true
+
+dkim:
+  enabled: true
+  verify: true
+  auth_results: true
+
+dmarc:
+  enabled: true
+  auth_results: true
+
+auth_results:
+  enabled: true</code></pre>
+
+      <p>Start the daemon to verify pre-flight checks pass and the socket binds cleanly:</p>
+      <pre><code>gomilterd /etc/gomilterd/gomilterd.yaml</code></pre>
+
+      <h2 id="postfix">4. Wire Into Postfix</h2>
+      <p>Add the milter socket and required macros to <code>/etc/postfix/main.cf</code>:</p>
+      <pre><code>smtpd_milters = unix:/var/run/gomilterd/gomilterd.sock
+non_smtpd_milters = $smtpd_milters
+milter_default_action = tempfail
+milter_protocol = 6
+
+milter_connect_macros = j i _ &#123;daemon_name&#125; &#123;daemon_port&#125; &#123;client_name&#125; &#123;client_ptr&#125; &#123;client_resolve&#125;
+milter_helo_macros = s &#123;tls_version&#125; &#123;cipher&#125; &#123;cipher_bits&#125; &#123;cert_authority&#125; &#123;cert_subject&#125; &#123;cert_issuer&#125;
+milter_mail_macros = i f &#123;auth_type&#125; &#123;auth_authen&#125; &#123;auth_author&#125; &#123;auth_method&#125;
+milter_rcpt_macros = i &#123;rcpt_addr&#125; &#123;rcpt_domain&#125;</code></pre>
+      <pre><code>sudo postfix reload</code></pre>
+
+      <div class="callout">
+        <strong>Postfix Chroot Note:</strong> If Postfix <code>smtpd</code> runs chrooted in
+        <code>/var/spool/postfix</code>, place the socket inside the chroot (e.g.,
+        <code>/var/spool/postfix/gomilterd/gomilterd.sock</code>) and reference it as
+        <code>unix:gomilterd/gomilterd.sock</code> in <code>main.cf</code>.
+      </div>
+
+      <h2 id="reload">5. Test Atomic Hot-Reload</h2>
+      <p>
+        After editing <code>gomilterd.yaml</code>, send <code>SIGHUP</code>. Active SMTP sessions
+        finish on their existing snapshot while new connections immediately pick up the new config:
+      </p>
+      <pre><code>kill -HUP $(pgrep gomilterd)</code></pre>
+
+      <h2 id="next-steps">Next Steps</h2>
+      <ul>
+        <li><strong>Outbound DKIM &amp; ARC signing:</strong> Generate 2048-bit RSA keys, enable signing, and optionally tag Postfix submission services with <code>ORIGINATING</code> &rarr; <a href="docs.html#dkim">DKIM Module</a>, <a href="docs.html#arc">ARC Module</a> &amp; <a href="docs.html#mta-integration">MTA Integration</a>.</li>
+        <li><strong>Async DNSBLs &amp; <code>DNSBL-Results</code>:</strong> Configure IPv4/IPv6/domain/hash zones and commercial keys &rarr; <a href="docs.html#dnsbl">DNSBL Module</a>.</li>
+        <li><strong>Content &amp; traffic filtering:</strong> Enable streaming <a href="docs.html#clamav">ClamAV</a> and 32-shard <a href="docs.html#greylist">Greylisting</a>.</li>
+		<li><strong>Zero-PII UDP telemetry:</strong> Emit lightweight, HMAC-authenticated Protobuf datagrams to external collectors &rarr; <a href="docs.html#telemetry">Telemetry Module</a>.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>GoMilterD</strong> &middot; Mail Filter Daemon &middot; &copy; 2026 Threat InSites Inc DBA EmailAbuse.Net</div>
+      <div><a href="docs.html">Full Documentation</a> &middot; <a href="index.html">&larr; Back to Home</a></div>
+    </div>
+  </footer>
+
+</body>
+</html>

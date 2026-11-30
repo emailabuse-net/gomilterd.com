@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Documentation — GoMilterD</title>
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a href="index.html" class="brand">
+        <span class="go">Go</span><span class="bl">Milter</span><span class="d">D</span>
+      </a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="index.html#features">Features</a></li>
+          <li><a href="index.html#modules">Modules</a></li>
+          <li><a href="index.html#compare">Compare</a></li>
+          <li><a href="quickstart.html">Quick Start</a></li>
+          <li><a href="docs.html" class="active">Docs</a></li>
+          <li><a href="https://github.com/emailabuse-net/gomilterd/" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="docs-layout">
+    <!-- Sticky Sidebar -->
+    <aside class="docs-sidebar">
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Core</div>
+        <ul>
+          <li><a href="#core-config">Architecture &amp; Global Config</a></li>
+          <li><a href="#signals">Signals &amp; Lifecycle</a></li>
+        </ul>
+      </div>
+
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Auth Modules</div>
+        <ul>
+          <li><a href="#iprev">IPRev (<code>iprev</code>)</a></li>
+          <li><a href="#spf">SPF (<code>spf</code>)</a></li>
+          <li><a href="#dkim">DKIM (<code>dkim</code>)</a></li>
+          <li><a href="#dmarc">DMARC (<code>dmarc</code>)</a></li>
+          <li><a href="#arc">ARC (<code>arc</code>)</a></li>
+          <li><a href="#bimi">BIMI (<code>bimi</code>)</a></li>
+          <li><a href="#auth-results">Authentication-Results</a></li>
+        </ul>
+      </div>
+
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Filtering &amp; Custom</div>
+        <ul>
+          <li><a href="#dnsbl">DNSBL (<code>dnsbl</code>)</a></li>
+          <li><a href="#clamav">ClamAV (<code>clamav</code>)</a></li>
+          <li><a href="#greylist">Greylist (<code>greylist</code>)</a></li>
+          <li><a href="#telemetry">Telemetry (<code>telemetry</code>)</a></li>
+          <li><a href="#custom-modules">Custom Modules</a></li>
+        </ul>
+      </div>
+
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Integration &amp; Info</div>
+        <ul>
+          <li><a href="#mta-integration">Postfix &amp; Sendmail</a></li>
+          <li><a href="#migration">Migrating (<code>convert.py</code>)</a></li>
+          <li><a href="#standards">Standards &amp; References</a></li>
+          <li><a href="#artwork">Artwork &amp; Trademark</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Main Documentation Body -->
+    <article class="docs-content">
+      <span class="badge badge-cyan" style="margin-bottom: 0.65rem;">DOCUMENTATION &middot; AGPLv3</span>
+      <h1>GoMilterD Operator Manual</h1>
+      <p>
+        <strong>GoMilterD</strong> is a fast, modular Milter daemon for Postfix and Sendmail written in Go.
+        It consolidates email authentication (SPF, DKIM, DMARC, ARC, BIMI, IPRev), DNSBL lookups, greylisting,
+        ClamAV scanning, and zero-PII UDP telemetry into a single binary with one YAML configuration.
+      </p>
+      <p>
+        New to GoMilterD? Start with the <a href="quickstart.html">Quick Start Guide</a>.<br>
+      </p>
+      <p>
+        Licensed under the GNU Affero General Public License v3.0 (AGPLv3).<br>
+        &copy; 2026 Threat InSites Inc DBA EmailAbuse.Net
+      </p>
+
+      <!-- 1. Core Architecture & Global Configuration -->
+      <h2 id="core-config">Core Architecture &amp; Global Configuration</h2>
+      <p>
+        Modules capable of asynchronous I/O (such as IPRev, SPF, DNSBL, and ClamAV) begin their work
+        as soon as the relevant SMTP phase occurs and synchronize at the configured evaluation
+        boundary (typically End-of-Message).
+      </p>
+      <p>
+        Global settings are defined at the root of <code>gomilterd.yaml</code> and cascade down to
+        individual modules unless overridden locally. Modules that inherit the global
+        <code>resolvers</code> and <code>timeout_ms</code> share a single compiled resolver pool.
+      </p>
+      <pre><code># Listener Configuration
+network: "unix"                                # "unix" or "tcp"
+address: "/var/run/gomilterd/gomilterd.sock"   # Socket path or "host:port"
+socket_mode: "0660"                            # Octal permissions for Unix sockets
+max_connections: 1024
+
+# Authentication-Results Identity (Required)
+authserv_id: "mx.example.com"
+
+# Session Direction Detection ("auto", "inbound", or "outbound")
+mode: "auto"
+originating_daemons:
+  - "ORIGINATING"
+  - "MSA"
+originating_ports:
+  - "587"
+  - "465"
+
+# Global DNS &amp; Network Defaults
+resolvers:
+  - "127.0.0.1:53"
+timeout_ms: 3000
+
+trusted_networks:
+  - "127.0.0.0/8"
+  - "::1/128"
+  - "10.0.0.0/8"
+
+# Startup Validation
+pre_flight_check: true
+pre_flight_verbose: false</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>network</code></td>
+            <td>string</td>
+            <td>&mdash;</td>
+            <td>Socket transport protocol (<code>unix</code> or <code>tcp</code>).</td>
+          </tr>
+          <tr>
+            <td><code>address</code></td>
+            <td>string</td>
+            <td>&mdash;</td>
+            <td>File path for Unix domain sockets or <code>IP:Port</code> for TCP listeners.</td>
+          </tr>
+          <tr>
+            <td><code>socket_mode</code></td>
+            <td>string</td>
+            <td><code>"0660"</code></td>
+            <td>Octal file permissions applied to Unix domain sockets (e.g., <code>"0660"</code> or <code>"0666"</code>).</td>
+          </tr>
+          <tr>
+            <td><code>max_connections</code></td>
+            <td>int</td>
+            <td><code>0</code></td>
+            <td>Maximum concurrent milter sessions (<code>0</code> = unlimited).</td>
+          </tr>
+          <tr>
+            <td><code>authserv_id</code></td>
+            <td>string</td>
+            <td><em>(Required)</em></td>
+            <td>Hostname stamped into <code>Authentication-Results</code>, <code>ARC-Authentication-Results</code>, and <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> headers.</td>
+          </tr>
+          <tr>
+            <td><code>mode</code></td>
+            <td>string</td>
+            <td><code>"auto"</code></td>
+            <td>Controls session direction (<code>"auto"</code>, <code>"inbound"</code>, or <code>"outbound"</code>). In <code>"auto"</code> mode, a session is treated as outbound if the client is SMTP-authenticated (<code>&#123;auth_type&#125;</code> or <code>&#123;auth_authen&#125;</code>), injected locally via <code>non_smtpd_milters</code>, matched by <code>originating_daemons</code> / <code>originating_ports</code>, or connecting from <code>trusted_networks</code>.</td>
+          </tr>
+          <tr>
+            <td><code>originating_daemons</code></td>
+            <td>list</td>
+            <td><code>["ORIGINATING", "MSA"]</code></td>
+            <td><code>&#123;daemon_name&#125;</code> macro values (case-insensitive) treated as outbound/originating sessions in <code>"auto"</code> mode.</td>
+          </tr>
+          <tr>
+            <td><code>originating_ports</code></td>
+            <td>list</td>
+            <td><code>["587", "465"]</code></td>
+            <td><code>&#123;daemon_port&#125;</code> macro values treated as outbound/originating sessions in <code>"auto"</code> mode.</td>
+          </tr>
+          <tr>
+            <td><code>resolvers</code></td>
+            <td>list</td>
+            <td>System DNS</td>
+            <td>Upstream DNS resolvers used by authentication and blocklist modules.</td>
+          </tr>
+          <tr>
+            <td><code>timeout_ms</code></td>
+            <td>int</td>
+            <td><code>3000</code></td>
+            <td>Default timeout in milliseconds for DNS queries.</td>
+          </tr>
+          <tr>
+            <td><code>trusted_networks</code></td>
+            <td>list</td>
+            <td><code>[]</code></td>
+            <td>Pre-compiled CIDR ranges for internal/trusted relays. Automatically inherited by <code>iprev</code>, <code>spf</code>, <code>dkim</code>, <code>dmarc</code>, <code>arc</code>, <code>greylist</code>, and <code>dnsbl</code> unless overridden locally.</td>
+          </tr>
+          <tr>
+            <td><code>pre_flight_check</code></td>
+            <td>bool</td>
+            <td><code>false</code></td>
+            <td>Validates resolvers, key files, and sockets on startup/reload.</td>
+          </tr>
+          <tr>
+            <td><code>pre_flight_verbose</code></td>
+            <td>bool</td>
+            <td><code>false</code></td>
+            <td>Enables verbose diagnostic logging during pre-flight checks.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- 2. Module Reference -->
+      <h2>Module Reference</h2>
+      <p>All modules share standard lifecycle controls:</p>
+      <ul>
+        <li><code>enabled</code>: Boolean (<code>true</code> by default if the module block is present).</li>
+        <li><code>resolvers</code> &amp; <code>timeout_ms</code>: Override the global DNS settings for that specific module.</li>
+        <li><code>pre_flight_check</code> &amp; <code>pre_flight_verbose</code>: Override the global startup check behavior.</li>
+        <li><code>actions</code>: Used by authentication and ClamAV modules to map evaluation outcomes (such as <code>fail</code>, <code>softfail</code>, <code>permerror</code>, or <code>temperror</code>) to a milter disposition (<code>"none"</code>, <code>"reject"</code>, <code>"tempfail"</code>, <code>"quarantine"</code>, or <code>"discard"</code>). Any unspecified outcome defaults to <code>"none"</code>. (By contrast, the <code>dnsbl</code> module uses separate <code>result</code> and <code>action</code> fields per rule.)</li>
+      </ul>
+
+      <h3 id="iprev">IPRev Module (<code>iprev</code>)</h3>
+      <p>
+        Performs an asynchronous Forward-Confirmed Reverse DNS (<code>IP &rarr; PTR &rarr; A/AAAA</code>)
+        lookup on connect for routable public IPs, automatically skipping non-public IP space (IANA
+        reserved, multicast, and US DoD blocks). Results are stamped into
+        <code>Authentication-Results</code> (<code>iprev=&lt;status&gt; policy.iprev=&lt;ip&gt; (&lt;ptr&gt;)</code>)
+        and shared with the <code>dnsbl</code> module for <code>smtp.rdns</code> lookups. Any
+        rejection policies are skipped for <code>trusted_networks</code>.
+      </p>
+      <p>
+        If this module is disabled, GoMilterD will attempt to fall back to reverse DNS information
+        provided by the MTA via connect-phase milter macros (<code>&#123;client_name&#125;</code>,
+        <code>&#123;client_ptr&#125;</code>, <code>&#123;client_resolve&#125;</code>, and
+        <code>_</code>) for downstream modules such as <code>dnsbl</code>, but it will not stamp
+        <code>iprev=</code> results or enforce <code>actions</code> (<code>reject</code>,
+        <code>tempfail</code>, <code>quarantine</code>).
+      </p>
+      <pre><code>iprev:
+  enabled: true
+  apply_results: "eom"        # "immediate", "connect", "helo", "mail", "rcpt", "eoh", or "eom"
+  auth_results: true          # Stamp iprev= in Authentication-Results
+
+  actions:
+    no_ptr: "none"            # "none", "reject", "tempfail", or "quarantine"
+    fail: "none"              # "none", "reject", "tempfail", or "quarantine"
+    temperror: "none"         # "none", "tempfail", "reject", or "quarantine"</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the IPRev module.</td></tr>
+          <tr><td><code>apply_results</code></td><td>string</td><td><code>"eom"</code></td><td>SMTP phase to enforce actions (<code>"immediate"</code>, <code>"connect"</code>, <code>"helo"</code>, <code>"mail"</code>, <code>"rcpt"</code>, <code>"eoh"</code>, or <code>"eom"</code>).</td></tr>
+          <tr><td><code>auth_results</code></td><td>bool</td><td><code>true</code></td><td>Records <code>iprev=</code> in the <code>Authentication-Results</code> header.</td></tr>
+          <tr><td><code>actions</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Maps IPRev results (<code>no_ptr</code>, <code>fail</code>, <code>temperror</code>) to milter actions (<code>none</code>, <code>reject</code>, <code>tempfail</code>, <code>quarantine</code>). Unspecified results default to <code>none</code>.</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="spf">SPF Module (<code>spf</code>)</h3>
+      <p>
+        Evaluates Sender Policy Framework (RFC 7208) records for both <code>HELO/EHLO</code> and
+        <code>MAIL FROM</code> identities. Lookups run asynchronously in the background unless
+        <code>apply_results</code> is set to an early SMTP phase.
+      </p>
+      <pre><code>spf:
+  enabled: true
+  apply_results: "eom"        # "immediate", "helo", "mail", "rcpt", "eoh", or "eom"
+  check_helo: true
+  check_mail_from: true
+  ignore_authenticated: true  # Skip SPF checks for SMTP-authenticated clients
+
+  # Header &amp; Reporting
+  auth_results: true
+  received_spf: false         # Stamp RFC 7208 Received-SPF header
+  trace: false                # Injects detailed X-SPF-Trace debugging headers
+
+  trusted_networks: []        # Inherits global trusted_networks if omitted
+  ignore_domains: []          # Exempt sender domains
+
+  # Result-to-Action Mapping ("none", "reject", "tempfail", or "quarantine")
+  actions:
+    fail: "reject"
+    softfail: "none"
+    permerror: "reject"
+    temperror: "tempfail"
+    neutral: "none"
+    none: "none"
+
+  # RFC 7208 Resource Limits
+  max_lookups: 10             # Clamped between 1 and 20
+  max_void_lookups: 2</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the SPF module.</td></tr>
+          <tr><td><code>apply_results</code></td><td>string</td><td><code>"eom"</code></td><td>SMTP phase to enforce actions (<code>"immediate"</code>, <code>"helo"</code>, <code>"mail"</code>, <code>"rcpt"</code>, <code>"eoh"</code>, or <code>"eom"</code>).</td></tr>
+          <tr><td><code>check_helo</code></td><td>bool</td><td><code>true</code></td><td>Evaluates SPF against the <code>HELO</code>/<code>EHLO</code> identity.</td></tr>
+          <tr><td><code>check_mail_from</code></td><td>bool</td><td><code>true</code></td><td>Evaluates SPF against the <code>MAIL FROM</code> envelope sender.</td></tr>
+          <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>true</code></td><td>Skips SPF evaluation for SMTP-authenticated clients.</td></tr>
+          <tr><td><code>auth_results</code></td><td>bool</td><td><code>true</code></td><td>Records the SPF outcome in the <code>Authentication-Results</code> header.</td></tr>
+          <tr><td><code>received_spf</code></td><td>bool</td><td><code>false</code></td><td>Stamps an RFC 7208 <code>Received-SPF</code> header.</td></tr>
+          <tr><td><code>trace</code></td><td>bool</td><td><code>false</code></td><td>Injects <code>X-SPF-Trace</code> headers with lookup diagnostics.</td></tr>
+          <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges exempt from SPF enforcement.</td></tr>
+          <tr><td><code>ignore_domains</code></td><td>list</td><td><code>[]</code></td><td>Sender domains exempt from SPF enforcement.</td></tr>
+          <tr><td><code>actions</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Maps SPF results (<code>fail</code>, <code>softfail</code>, <code>permerror</code>, <code>temperror</code>, <code>neutral</code>, <code>none</code>) to milter actions (<code>none</code>, <code>reject</code>, <code>tempfail</code>, <code>quarantine</code>). Unspecified results default to <code>none</code>.</td></tr>
+          <tr><td><code>max_lookups</code></td><td>int</td><td><code>10</code></td><td>Maximum DNS mechanism lookups per evaluation (RFC 7208; clamped between <code>1</code> and <code>20</code>).</td></tr>
+          <tr><td><code>max_void_lookups</code></td><td>int</td><td><code>2</code></td><td>Maximum void (<code>NXDOMAIN</code>/empty) lookups allowed before returning <code>permerror</code>.</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="dkim">DKIM Module (<code>dkim</code>)</h3>
+      <p>
+        Validates incoming <code>DKIM-Signature</code> headers (RFC 6376 / RFC 8301) and signs
+        outbound mail using RSA private keys.
+      </p>
+      <pre><code>dkim:
+  enabled: true
+  verify: true                         # Verify incoming DKIM-Signature headers
+  auth_results: true                   # Stamp dkim= in Authentication-Results
+  trace: false
+  min_key_bits: 1024
+  max_signatures: 3
+  apply_results: "eom"
+  allow_sha1: false                    # RFC 8301 deprecates rsa-sha1
+  must_be_signed: []                   # Sender From: domains that must pass DKIM
+
+  # Result-to-Action Mapping ("none", "reject", "tempfail", "quarantine", or "discard")
+  actions:
+    fail: "none"
+    policy: "none"                     # e.g., deprecated rsa-sha1
+    no_signature: "none"
+    permerror: "none"
+    temperror: "none"
+    signature_error: "reject"          # Outbound signing failure
+
+  # Outbound Signing
+  sign: true
+  sign_authenticated: true
+  sign_trusted: true
+  canonicalization: "relaxed/relaxed"  # "header/body": "simple" or "relaxed"
+  sign_headers:
+    - "From"
+    - "To"
+    - "Subject"
+    - "Date"
+    - "Message-ID"
+    - "MIME-Version"
+    - "Content-Type"
+  oversign_headers:                    # Prevents header injection
+    - "From"
+
+  trusted_networks:                    # Inherits global trusted_networks if omitted
+    - "127.0.0.0/8"
+    - "10.0.0.0/8"
+
+  keys:
+    - domain: "example.com"
+      selector: "mail"
+      file: "/etc/gomilterd/dkim/example.pem"
+    - domain: "customer.net"
+      selector: "x"
+      file: "/etc/gomilterd/dkim/customer.pem"</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the DKIM module.</td></tr>
+          <tr><td><code>verify</code></td><td>bool</td><td><code>true</code></td><td>Validates incoming <code>DKIM-Signature</code> headers.</td></tr>
+          <tr><td><code>auth_results</code></td><td>bool</td><td><code>true</code></td><td>Records DKIM verification outcomes in <code>Authentication-Results</code>.</td></tr>
+          <tr><td><code>trace</code></td><td>bool</td><td><code>false</code></td><td>Injects <code>X-DKIM-Trace</code> headers with lookup diagnostics.</td></tr>
+          <tr><td><code>min_key_bits</code></td><td>int</td><td><code>1024</code></td><td>Minimum RSA public key size accepted during verification.</td></tr>
+          <tr><td><code>max_signatures</code></td><td>int</td><td><code>3</code></td><td>Maximum <code>DKIM-Signature</code> headers verified per message.</td></tr>
+          <tr><td><code>apply_results</code></td><td>string</td><td><code>"eom"</code></td><td>SMTP phase to enforce verification actions.</td></tr>
+          <tr><td><code>allow_sha1</code></td><td>bool</td><td><code>false</code></td><td>Allows verification of deprecated <code>rsa-sha1</code> signatures. When <code>false</code> (RFC 8301), <code>rsa-sha1</code> signatures return <code>dkim=policy (rsa-sha1 deprecated)</code>.</td></tr>
+          <tr><td><code>must_be_signed</code></td><td>list</td><td><code>[]</code></td><td>Sender <code>From:</code> domains that must carry a passing DKIM signature; messages from listed domains without a valid signature are rejected.</td></tr>
+          <tr><td><code>actions</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Maps DKIM outcomes (<code>fail</code>, <code>policy</code>, <code>no_signature</code>, <code>permerror</code>, <code>temperror</code>, <code>signature_error</code>) to milter actions (<code>none</code>, <code>reject</code>, <code>tempfail</code>, <code>quarantine</code>, <code>discard</code>). Unspecified results default to <code>none</code>.</td></tr>
+          <tr><td><code>sign</code></td><td>bool</td><td><code>false</code></td><td>Enables outbound DKIM signing.</td></tr>
+          <tr><td><code>sign_authenticated</code></td><td>bool</td><td><code>true</code></td><td>Signs mail submitted by SMTP-authenticated clients.</td></tr>
+          <tr><td><code>sign_trusted</code></td><td>bool</td><td><code>true</code></td><td>Signs mail originating from <code>trusted_networks</code>.</td></tr>
+          <tr><td><code>canonicalization</code></td><td>string</td><td><code>"simple/simple"</code></td><td>Header/body canonicalization mode (<code>"simple"</code> or <code>"relaxed"</code> for each, e.g., <code>"relaxed/relaxed"</code> or <code>"relaxed/simple"</code>).</td></tr>
+          <tr><td><code>sign_headers</code></td><td>list</td><td><em>RFC 6376 set</em></td><td>List of header names included in outbound <code>DKIM-Signature</code> headers.</td></tr>
+          <tr><td><code>oversign_headers</code></td><td>list</td><td><code>[]</code></td><td>Headers signed one additional time to prevent downstream header-injection attacks.</td></tr>
+          <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges eligible for outbound signing when <code>sign_trusted</code> is enabled.</td></tr>
+          <tr><td><code>keys</code></td><td>list</td><td><code>[]</code></td><td>Signing key definitions; each entry requires <code>domain</code>, <code>selector</code>, and <code>file</code> (PEM private key path).</td></tr>
+        </tbody>
+      </table>
+
+      <p><strong>Generating &amp; Deploying Signing Keys:</strong><br>
+	  Both <code>dkim</code> and <code>arc</code> support PEM-encoded <strong>RSA</strong> (2048-bit recommended) and <strong>Ed25519</strong> (RFC 8463) private keys.</p>
+      <p><strong>RSA (2048-bit):</strong></p>
+      <pre><code># 1. Generate a 2048-bit RSA private key
+openssl genrsa -out /etc/gomilterd/dkim/example.pem 2048
+chmod 600 /etc/gomilterd/dkim/example.pem
+
+# 2. Extract the public key for DNS
+openssl rsa -in /etc/gomilterd/dkim/example.pem -pubout -outform PEM</code></pre>
+      <p>Publish the base64 public key (everything between <code>BEGIN PUBLIC KEY</code> and <code>END PUBLIC KEY</code>, stripped of newlines) as a DNS TXT record at <code>&lt;selector&gt;._domainkey.&lt;domain&gt;</code>:</p>
+      <pre><code>mail._domainkey.example.com.  IN  TXT  "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..."</code></pre>
+      <p><strong>Ed25519 (RFC 8463):</strong></p>
+      <pre><code># 1. Generate an Ed25519 private key (PKCS#8 PEM)
+openssl genpkey -algorithm ED25519 -out /etc/gomilterd/dkim/example-ed25519.pem
+chmod 600 /etc/gomilterd/dkim/example-ed25519.pem
+
+# 2. Extract the raw 32-byte base64 public key for DNS
+openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | tail -c 32 | base64</code></pre>
+      <p>Publish the resulting 44-character base64 string as a DNS TXT record at <code>&lt;selector&gt;._domainkey.&lt;domain&gt;</code>:</p>
+      <pre><code>ed25519._domainkey.example.com.  IN  TXT  "v=DKIM1; k=ed25519; p=&lt;44-char-base64-key&gt;"</code></pre>
+
+      <h3 id="dmarc">DMARC Module (<code>dmarc</code>)</h3>
+      <p>
+        Evaluates DMARC alignment (RFC 7489) against the <code>From</code> header domain using
+        results collected from the <code>spf</code> and <code>dkim</code> modules, honoring the
+        sending domain's published <code>adkim=</code> and <code>aspf=</code> alignment tags.
+      </p>
+      <pre><code>dmarc:
+  enabled: true
+  auth_results: true
+  trace: false
+  ignore_authenticated: true
+  required_headers: false                # Enforce RFC 5322 &sect;3.6 header count requirements
+  reject_multi_value_from: false
+  reject_string: "rejected by DMARC policy for %s"
+
+  # Inherits global trusted_networks if omitted
+  trusted_networks:
+    - "127.0.0.0/8"
+    - "10.0.0.0/8"
+
+  ignore_domains: []
+
+  # Result-to-Action Mapping ("policy", "none", "reject", "tempfail", or "quarantine")
+  # "policy" honors the domain's p=/sp= directive
+  actions:
+    fail: "policy"
+    permerror: "none"
+    temperror: "none"</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the DMARC module.</td></tr>
+          <tr><td><code>auth_results</code></td><td>bool</td><td><code>true</code></td><td>Records DMARC evaluation outcomes in <code>Authentication-Results</code>.</td></tr>
+          <tr><td><code>trace</code></td><td>bool</td><td><code>false</code></td><td>Injects <code>X-DMARC-Trace</code> headers with lookup diagnostics.</td></tr>
+          <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>false</code></td><td>Skips DMARC evaluation for SMTP-authenticated clients.</td></tr>
+          <tr><td><code>required_headers</code></td><td>bool</td><td><code>false</code></td><td>Rejects messages that violate RFC 5322 &sect;3.6 header count requirements.</td></tr>
+          <tr><td><code>reject_multi_value_from</code></td><td>bool</td><td><code>false</code></td><td>Rejects messages containing multiple <code>From:</code> addresses with differing domains.</td></tr>
+          <tr><td><code>reject_string</code></td><td>string</td><td><code>"rejected by DMARC policy for %s"</code></td><td>Custom SMTP rejection message; <code>%s</code> is replaced with the <code>From</code> domain.</td></tr>
+          <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges exempt from DMARC evaluation.</td></tr>
+          <tr><td><code>ignore_domains</code></td><td>list</td><td><code>[]</code></td><td>Sender <code>From:</code> domains exempt from DMARC evaluation.</td></tr>
+          <tr><td><code>actions</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Maps DMARC outcomes (<code>fail</code>, <code>permerror</code>, <code>temperror</code>) to milter actions (<code>policy</code>, <code>none</code>, <code>reject</code>, <code>quarantine</code>, <code>tempfail</code>). <code>"policy"</code> enforces the domain's published <code>p=</code>/<code>sp=</code> directive; unspecified results default to <code>none</code> (header-only by default).</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="arc">ARC Module (<code>arc</code>)</h3>
+      <p>
+        Validates incoming Authenticated Received Chain (RFC 8617) headers and seals
+        forwarded/mailing-list messages with new <code>ARC-Seal</code>,
+        <code>ARC-Message-Signature</code>, and <code>ARC-Authentication-Results</code> headers.
+      </p>
+      <pre><code>arc:
+  enabled: true
+  verify: true                         # Verify incoming ARC chains
+  auth_results: true                   # Stamp arc= in Authentication-Results
+  min_key_bits: 1024
+
+  # Outbound Sealing
+  seal: true
+  seal_authenticated: true
+  seal_trusted: true
+  canonicalization: "relaxed/relaxed"  # "header/body": "simple" or "relaxed"
+  seal_headers:
+    - "From"
+    - "To"
+    - "Subject"
+    - "Date"
+    - "Message-ID"
+    - "MIME-Version"
+    - "Content-Type"
+  oversign_headers: []
+
+  trusted_networks: []                 # Inherits global trusted_networks if omitted
+
+  keys:
+    - domain: "example.com"
+      selector: "arc2026"
+      file: "/etc/gomilterd/arc/example.pem"</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the ARC module.</td></tr>
+          <tr><td><code>verify</code></td><td>bool</td><td><code>true</code></td><td>Validates incoming <code>ARC-Seal</code>, <code>ARC-Message-Signature</code>, and <code>ARC-Authentication-Results</code> chains.</td></tr>
+          <tr><td><code>auth_results</code></td><td>bool</td><td><code>true</code></td><td>Records ARC chain verification outcomes (<code>arc=</code>) in <code>Authentication-Results</code>.</td></tr>
+          <tr><td><code>min_key_bits</code></td><td>int</td><td><code>1024</code></td><td>Minimum RSA public key size accepted during ARC verification.</td></tr>
+          <tr><td><code>seal</code></td><td>bool</td><td><code>false</code></td><td>Enables outbound ARC sealing for forwarded/mailing-list messages.</td></tr>
+          <tr><td><code>seal_authenticated</code></td><td>bool</td><td><code>true</code></td><td>Seals mail submitted by SMTP-authenticated clients.</td></tr>
+          <tr><td><code>seal_trusted</code></td><td>bool</td><td><code>true</code></td><td>Seals mail originating from <code>trusted_networks</code>.</td></tr>
+          <tr><td><code>canonicalization</code></td><td>string</td><td><code>"simple/simple"</code></td><td>Header/body canonicalization mode (<code>"simple"</code> or <code>"relaxed"</code> for each).</td></tr>
+          <tr><td><code>seal_headers</code></td><td>list</td><td><em>RFC 8617 set</em></td><td>List of header names covered by <code>ARC-Message-Signature</code>.</td></tr>
+          <tr><td><code>oversign_headers</code></td><td>list</td><td><code>[]</code></td><td>Headers signed one additional time to prevent header injection.</td></tr>
+          <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges eligible for outbound sealing when <code>seal_trusted</code> is enabled.</td></tr>
+          <tr><td><code>keys</code></td><td>list</td><td><code>[]</code></td><td>Sealing key definitions; each entry requires <code>domain</code>, <code>selector</code>, and <code>file</code> (PEM private key path).</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="bimi">BIMI Module (<code>bimi</code>)</h3>
+      <p>
+        Evaluates Brand Indicators for Message Identification at End-of-Message only after DMARC
+        passes with an enforcing policy (<code>p=quarantine</code> or <code>p=reject</code>). Strips
+        any spoofed inbound <code>BIMI-Location</code> and <code>BIMI-Indicator</code> headers before
+        stamping validated headers and recording <code>bimi=</code> in
+        <code>Authentication-Results</code>.
+      </p>
+      <pre><code>bimi:
+  enabled: true
+  auth_results: true              # Stamp bimi= in Authentication-Results
+  require_vmc: true               # Require a valid Verified Mark Certificate
+  default_selector: "default"     # Selector used when BIMI-Selector header is absent
+  bimi_location: true             # Injects BIMI-Location header when DMARC + BIMI pass
+  bimi_indicator: false           # Injects base64 BIMI-Indicator SVG header
+  max_svg_size: 32768             # 32 KB limit per BIMI SVG Tiny P/S spec</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the BIMI module.</td></tr>
+          <tr><td><code>auth_results</code></td><td>bool</td><td><code>true</code></td><td>Records BIMI evaluation outcomes (<code>bimi=</code>) in <code>Authentication-Results</code>.</td></tr>
+          <tr><td><code>require_vmc</code></td><td>bool</td><td><code>true</code></td><td>Requires a valid Verified Mark Certificate (VMC) before passing BIMI.</td></tr>
+          <tr><td><code>default_selector</code></td><td>string</td><td><code>"default"</code></td><td>DNS selector queried when no <code>BIMI-Selector</code> header is present.</td></tr>
+          <tr><td><code>bimi_location</code></td><td>bool</td><td><code>true</code></td><td>Injects the <code>BIMI-Location</code> header when both DMARC and BIMI pass.</td></tr>
+          <tr><td><code>bimi_indicator</code></td><td>bool</td><td><code>false</code></td><td>Injects the base64-encoded <code>BIMI-Indicator</code> SVG header when BIMI passes.</td></tr>
+          <tr><td><code>max_svg_size</code></td><td>int</td><td><code>32768</code></td><td>Maximum allowed SVG indicator payload size in bytes (32 KB per BIMI SVG Tiny P/S specification).</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="dnsbl">DNSBL Module (<code>dnsbl</code>)</h3>
+      <p>
+        Queries IPv4, IPv6, domain, and hash reputation zones asynchronously across SMTP
+        phases and message headers, caching lookups per session. Non-public IP space (IANA
+        reserved/RFC 1918, multicast, and US DoD blocks) is automatically skipped for both direct
+        IP queries and header IP extraction. Positive hits optionally trigger a
+        <code>TXT</code> query for diagnostic context, and outcomes are recorded in a standardized
+        <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> header for
+        downstream scoring engines.
+      </p>
+
+      <p><strong>Module Parameters</strong></p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the DNSBL module.</td></tr>
+          <tr><td><code>dnsbl_results</code></td><td>bool</td><td><code>true</code></td><td>Injects the <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> header at End-of-Message.</td></tr>
+          <tr><td><code>apply_results</code></td><td>string</td><td><code>"eom"</code></td><td>Synchronization boundary for async lookups and action enforcement (<code>"immediate"</code> or <code>"eom"</code>).</td></tr>
+          <tr><td><code>resolvers</code></td><td>list</td><td>Global</td><td>Optional module-level DNS resolver overrides.</td></tr>
+          <tr><td><code>timeout_ms</code></td><td>int</td><td>Global</td><td>Optional module-level DNS query timeout in milliseconds.</td></tr>
+          <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges exempt from connecting-IP checks and skipped when extracting IPs from headers.</td></tr>
+          <tr><td><code>zones</code></td><td>list</td><td><code>[]</code></td><td>List of reputation zones to query.</td></tr>
+          <tr><td><code>keys</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Named customer/API keys for commercial DNSBLs. Supports <code>env:VAR</code>, <code>$&#123;VAR&#125;</code>, <code>file:/path/to/key</code>, or literal string. Referenced via <code>&#123;key_name&#125;</code> and automatically stripped from headers, logs, and reject messages.</td></tr>
+        </tbody>
+      </table>
+
+      <p><strong>Zone Parameters (<code>zones[]</code>)</strong></p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>name</code></td><td>string</td><td><em>(Required)</em></td><td>DNS zone suffix to query (e.g., <code>ip.bl.example.net</code>). Supports <code>&#123;key_name&#125;</code> placeholders defined under <code>keys</code>.</td></tr>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables this zone.</td></tr>
+          <tr><td><code>resolvers</code></td><td>list</td><td>Module</td><td>Optional per-zone DNS resolver overrides.</td></tr>
+          <tr><td><code>dnsbl_results</code></td><td>bool</td><td><code>true</code></td><td>Records results from this zone in <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a>.</td></tr>
+          <tr><td><code>timeout_ms</code></td><td>int</td><td>Module</td><td>Optional per-zone DNS query timeout in milliseconds (<code>0</code> = inherit).</td></tr>
+          <tr><td><code>type</code></td><td>string</td><td><em>(Required)</em></td><td>Query type: <code>ip4</code>, <code>ip6</code>, <code>domain</code>, or <code>hash</code>.</td></tr>
+          <tr><td><code>sources</code></td><td>list</td><td><em>(Required)</em></td><td>Entities to evaluate, e.g., <code>smtp.remote-ip</code> or <code>header.received:2</code> (see tables below).</td></tr>
+          <tr><td><code>fetch_txt</code></td><td>bool</td><td><code>true</code></td><td>Performs a <code>TXT</code> lookup on positive <code>A</code>-record hits for <code>dns.txt</code> metadata.</td></tr>
+          <tr><td><code>result</code></td><td>string</td><td><code>"pass"</code></td><td>Default <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> status when unlisted (<code>NXDOMAIN</code>): <code>pass</code>, <code>fail</code>, <code>neutral</code>, <code>policy</code>, <code>unknown</code>, or <code>ignore</code> (omits entry from header).</td></tr>
+          <tr><td><code>action</code></td><td>string</td><td><code>"none"</code></td><td>Default milter action when unlisted (<code>NXDOMAIN</code>): <code>none</code>, <code>reject</code>, <code>tempfail</code>, or <code>quarantine</code>.</td></tr>
+          <tr><td><code>rules</code></td><td>list</td><td><code>[]</code></td><td>Ordered list of <code>A</code>-record match rules.</td></tr>
+        </tbody>
+      </table>
+
+      <p><strong>Supported Sources (<code>zones[].sources[]</code>)</strong></p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Source</th>
+            <th>Compatible <code>type</code></th>
+            <th>Extracted Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>smtp.remote-ip</code></td><td><code>ip4</code>, <code>ip6</code></td><td>Connecting SMTP client IP address.</td></tr>
+          <tr><td><code>smtp.helo</code></td><td><code>domain</code>, <code>ip4</code>, <code>ip6</code></td><td>Domain name or address literal from <code>HELO</code>/<code>EHLO</code>.</td></tr>
+          <tr><td><code>smtp.rdns</code></td><td><code>domain</code></td><td>Reverse DNS (<code>PTR</code>) hostname from the <code>iprev</code> module (falls back to MTA connect-phase macros if <code>iprev</code> is disabled).</td></tr>
+          <tr><td><code>smtp.mailfrom</code></td><td><code>domain</code>, <code>hash</code></td><td>Envelope sender domain (<code>domain</code>) or full address (<code>hash</code>) from <code>MAIL FROM</code>.</td></tr>
+          <tr><td><code>smtp.rcptto</code></td><td><code>domain</code>, <code>hash</code></td><td>Envelope recipient domain (<code>domain</code>) or full address (<code>hash</code>) from <code>RCPT TO</code>.</td></tr>
+          <tr><td><code>header.received[:&lt;selector&gt;]</code></td><td><code>ip4</code>, <code>ip6</code>, <code>domain</code></td><td>Relay IP address (<code>ip4</code>/<code>ip6</code>) or relay hostname/HELO domain (<code>domain</code>) from untrusted, publicly routable <code>Received</code> headers.</td></tr>
+          <tr><td><code>header.&lt;name&gt;[:&lt;selector&gt;]</code></td><td><code>domain</code>, <code>hash</code>, <code>ip4</code>, <code>ip6</code></td><td>Extracts IPs from IP headers (<code>X-Originating-IP</code>, <code>X-Sender-IP</code>, <code>X-Real-IP</code>, <code>X-Forwarded-For</code>, <code>X-Client-IP</code>), domains from <code>Message-ID</code>/<code>In-Reply-To</code>, and addresses/domains from other RFC 5322 headers (e.g., <code>header.from</code>, <code>header.reply-to</code>, <code>header.return-path</code>).</td></tr>
+        </tbody>
+      </table>
+
+      <p><strong>Header Selectors (<code>header.&lt;name&gt;[:&lt;selector&gt;]</code>)</strong></p>
+      <p>
+        Any <code>header.*</code> source accepts an optional <code>:&lt;selector&gt;</code> suffix
+        controlling which matching occurrences of that header are evaluated (defaulting to
+        <code>:1</code> if omitted). Only headers yielding at least one valid, publicly routable,
+        non-trusted value increment the occurrence counter, so internal relays in
+        <code>trusted_networks</code> do not consume selector slots.
+      </p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Selector</th>
+            <th>Behavior</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><em>(omitted)</em> or <code>:1</code></td><td>Evaluates the first valid occurrence (top-most header).</td></tr>
+          <tr><td><code>:N</code></td><td>Evaluates up to the first <code>N</code> valid occurrences (e.g., <code>header.received:2</code>).</td></tr>
+          <tr><td><code>:all</code></td><td>Evaluates every valid occurrence in the message (e.g., <code>header.reply-to:all</code>).</td></tr>
+          <tr><td><code>:last</code></td><td>Evaluates only the final valid occurrence, dispatched at End-of-Headers (e.g., <code>header.received:last</code>).</td></tr>
+        </tbody>
+      </table>
+
+      <p><strong>Rule Parameters (<code>zones[].rules[]</code>)</strong></p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>match</code></td><td>string</td><td><em>(Required)</em></td><td>Matcher for returned <code>A</code> records: single IP (<code>127.0.0.2</code>), hex (<code>0x7F000010</code>), IP range (<code>127.0.0.4-127.0.0.9</code>), shorthand last-octet range (<code>127.0.0.4-9</code>), or CIDR (<code>127.255.255.0/24</code>).</td></tr>
+          <tr><td><code>bitmask</code></td><td>string</td><td><code>""</code></td><td>Optional IPv4 (<code>255.255.0.4</code>) or hex (<code>0xFFFF0004</code>) bitmask applied to the <code>A</code> record before comparison: <code>(A &amp; bitmask) == match</code>. Requires <code>match</code> to be a single IP or hex value.</td></tr>
+          <tr><td><code>sources</code></td><td>list</td><td><code>[]</code></td><td>Optional list of canonical sources (e.g., <code>smtp.remote-ip</code>, <code>header.received</code>) restricting which sources this rule applies to. If omitted or empty, the rule applies to all sources configured on the zone.</td></tr>
+          <tr><td><code>result</code></td><td>string</td><td><code>"fail"</code></td><td><a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> status recorded on match (<code>fail</code>, <code>pass</code>, <code>policy</code>, <code>neutral</code>, <code>unknown</code>, or <code>ignore</code>).</td></tr>
+          <tr><td><code>action</code></td><td>string</td><td><code>"none"</code></td><td>Milter disposition on match (<code>none</code>, <code>reject</code>, <code>tempfail</code>, or <code>quarantine</code>).</td></tr>
+          <tr><td><code>comment</code></td><td>string</td><td><code>""</code></td><td>Optional RFC 5322 comment emitted after the result in <code>DNSBL-Results</code> (e.g., <code>phish</code>, <code>abuse</code>; parentheses are stripped automatically).</td></tr>
+        </tbody>
+      </table>
+
+      <p><strong>Evaluation Precedence:</strong></p>
+      <ol>
+        <li><strong>Matched <code>rules[]</code> entry:</strong> Evaluates rules in order, skipping any rule whose <code>sources</code> filter does not include the current source, and applies the first matching rule's <code>result</code>, <code>action</code>, and <code>comment</code>.</li>
+        <li><strong>Unmatched <code>A</code> record:</strong> Recorded as <code>result: unknown</code> with <code>action: none</code>.</li>
+        <li><strong>Unlisted (<code>NXDOMAIN</code>):</strong> Falls back to the zone's <code>result</code> (default <code>pass</code>) and <code>action</code> (default <code>none</code>).</li>
+        <li><strong>DNS failure:</strong> Recorded as <code>temperror</code> (timeout/<code>SERVFAIL</code>) or <code>permerror</code> with <code>action: none</code>.</li>
+      </ol>
+
+      <pre><code>dnsbl:
+  enabled: true
+  dnsbl_results: true
+  apply_results: "eom"
+  timeout_ms: 3000
+  trusted_networks:
+    - "127.0.0.0/8"
+    - "10.0.0.0/8"
+
+  keys:
+    provider_a: "env:DNSBL_KEY_A"
+    provider_b: "file:/etc/gomilterd/keys/provider_b.key"
+
+  zones:
+    # Keyed Commercial IPv4 Blocklist (key is stripped from headers/rejects)
+    - name: "ip.&#123;provider_a&#125;.bl.example.com"
+      enabled: true
+      dnsbl_results: true
+      type: "ip4"
+      sources:
+        - "smtp.remote-ip"
+        - "header.received:2"       # First 2 untrusted, public Received hops
+      fetch_txt: true
+      result: "pass"                # Unlisted (NXDOMAIN) -&gt; pass
+      action: "none"
+      rules:
+        - match: "127.0.0.2"
+          result: "fail"
+          action: "reject"
+        - match: "127.0.0.4-127.0.0.9"
+          sources:
+            - "smtp.remote-ip"
+          result: "fail"
+          action: "quarantine"
+        - match: "127.0.0.4-127.0.0.9"
+          sources:
+            - "header.received"
+          result: "fail"
+          action: "none"
+        - match: "127.255.255.0/24"
+          result: "policy"
+          action: "none"
+        - match: "0x7F000010"
+          result: "ignore"
+          action: "none"
+
+    # Domain Blocklist (Bitmask)
+    - name: "dn.example.com"
+      type: "domain"
+      sources:
+        - "smtp.mailfrom"
+        - "header.from"             # Defaults to :1
+        - "header.reply-to:all"     # Check every Reply-To header
+      fetch_txt: true
+      result: "ignore"              # Omit clean (NXDOMAIN) lookups from header
+      action: "none"
+      rules:
+        - match: "0x7F000002"
+          bitmask: "0xFF000002"
+          result: "fail"
+          action: "reject"
+          comment: "phish"
+
+    # IPv4 Allowlist (DNSWL)
+    - name: "list.dnswl.example.com"
+      type: "ip4"
+      sources:
+        - "smtp.remote-ip"
+      fetch_txt: true
+      result: "neutral"             # Unlisted (NXDOMAIN) -&gt; neutral
+      action: "none"
+      rules:
+        - match: "127.0.0.0/16"
+          result: "pass"
+          action: "none"</code></pre>
+
+      <h3 id="clamav">ClamAV Module (<code>clamav</code>)</h3>
+      <p>
+        Streams MIME attachments and <code>application/*</code> parts directly to <code>clamd</code>
+        over Unix or TCP sockets using <code>zINSTREAM</code> without buffering entire messages to
+        disk.
+      </p>
+      <pre><code>clamav:
+  enabled: true
+  socket: "unix:/var/run/clamav/clamd.ctl"   # "unix:/path/to/sock" or "tcp:127.0.0.1:3310"
+  add_header: "none"                         # "none", "add", or "replace" (X-Virus-Status)
+  reject_string: "Virus found: %v"           # %v = ClamAV signature name
+  ignore_authenticated: false
+  trusted_networks: []                       # Explicit bypass list (does not auto-skip global trusted_networks)
+
+  # Result-to-Action Mapping ("none", "reject", "tempfail", or "quarantine")
+  actions:
+    virus: "reject"
+    fail: "tempfail"
+
+  max_file_size: 26214400                    # 25 MB per attachment (0 = unlimited)
+  dial_timeout_ms: 2000
+  read_timeout_ms: 10000</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the ClamAV module.</td></tr>
+          <tr><td><code>socket</code></td><td>string</td><td><em>(Required)</em></td><td><code>clamd</code> endpoint (<code>unix:/path/to/sock</code> or <code>tcp:host:port</code>).</td></tr>
+          <tr><td><code>add_header</code></td><td>string</td><td><code>"none"</code></td><td>Controls <code>X-Virus-Status</code> header injection: <code>"none"</code>, <code>"add"</code>, or <code>"replace"</code>.</td></tr>
+          <tr><td><code>reject_string</code></td><td>string</td><td><code>"Virus found: %v"</code></td><td>Custom SMTP rejection message; <code>%v</code> is replaced with the detected signature name.</td></tr>
+          <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>false</code></td><td>Skips virus scanning for SMTP-authenticated clients.</td></tr>
+          <tr><td><code>trusted_networks</code></td><td>list</td><td><code>[]</code></td><td>Explicit CIDR ranges exempt from virus scanning (does not automatically inherit global <code>trusted_networks</code>).</td></tr>
+          <tr><td><code>actions</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Maps scan outcomes (<code>virus</code>, <code>fail</code>) to milter actions (<code>none</code>, <code>reject</code>, <code>tempfail</code>, <code>quarantine</code>). Unspecified results default to <code>none</code>.</td></tr>
+          <tr><td><code>max_file_size</code></td><td>int</td><td><code>26214400</code></td><td>Maximum total message size in bytes to stream to <code>clamd</code> (<code>0</code> = unlimited).</td></tr>
+          <tr><td><code>dial_timeout_ms</code></td><td>int</td><td><code>2000</code></td><td>Timeout in milliseconds when connecting to <code>clamd</code>.</td></tr>
+          <tr><td><code>read_timeout_ms</code></td><td>int</td><td><code>10000</code></td><td>Timeout in milliseconds when waiting for a scan response from <code>clamd</code>.</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="greylist">Greylist Module (<code>greylist</code>)</h3>
+      <p>
+        Maintains a 32-shard, FNV-1a hashed in-memory triplet store
+        <code>(Client IP, MAIL FROM, RCPT TO)</code> with randomized eviction sampling to defer
+        unknown senders with a <code>451 4.7.1</code> temporary failure. Connections matching
+        <code>trusted_networks</code>, <code>ignore_domains</code>, or authenticated sessions
+        (<code>ignore_authenticated</code>) bypass greylisting.
+      </p>
+      <pre><code>greylist:
+  enabled: true
+  delay_seconds: 300             # Minimum retry wait time (5 minutes)
+  expire_seconds: 2592000        # Triplet retention window (30 days)
+  max_records: 500000
+  ipv4_prefix: 24                # Subnet mask for IPv4 triplet hashing
+  ipv6_prefix: 64                # Subnet mask for IPv6 triplet hashing
+  ignore_authenticated: true     # Bypass SMTP-authenticated clients
+  add_header: true               # Stamp X-Greylist header
+
+  trusted_networks: []           # Inherits global trusted_networks if omitted
+  ignore_domains:
+    - "trusted-partner.com"
+
+  save_mode: "none"              # "none", "snapshot", or "wal"
+  save_file: "/var/lib/gomilterd/greylist.db"
+  save_interval: 60              # Minutes between snapshots</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the Greylist module.</td></tr>
+          <tr><td><code>delay_seconds</code></td><td>int</td><td><code>300</code></td><td>Minimum retry wait time in seconds before a triplet is accepted.</td></tr>
+          <tr><td><code>expire_seconds</code></td><td>int</td><td><code>2592000</code></td><td>Triplet retention window in seconds (default 30 days).</td></tr>
+          <tr><td><code>max_records</code></td><td>int</td><td><code>500000</code></td><td>Maximum in-memory triplets before randomized eviction sampling triggers.</td></tr>
+          <tr><td><code>ipv4_prefix</code></td><td>int</td><td><code>24</code></td><td>CIDR prefix length applied to IPv4 client addresses before triplet hashing.</td></tr>
+          <tr><td><code>ipv6_prefix</code></td><td>int</td><td><code>64</code></td><td>CIDR prefix length applied to IPv6 client addresses before triplet hashing.</td></tr>
+          <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>true</code></td><td>Bypasses greylisting for SMTP-authenticated clients.</td></tr>
+          <tr><td><code>add_header</code></td><td>bool</td><td><code>true</code></td><td>Injects an <code>X-Greylist</code> header with delay/pass metadata.</td></tr>
+          <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges exempt from greylisting.</td></tr>
+          <tr><td><code>ignore_domains</code></td><td>list</td><td><code>[]</code></td><td>Sender domains exempt from greylisting.</td></tr>
+          <tr><td><code>save_mode</code></td><td>string</td><td><code>"none"</code></td><td>Persistence strategy: <code>"none"</code>, <code>"snapshot"</code>, or <code>"wal"</code>.</td></tr>
+          <tr><td><code>save_file</code></td><td>string</td><td><code>""</code></td><td>File path for persisting greylist state when <code>save_mode</code> is not <code>"none"</code>.</td></tr>
+          <tr><td><code>save_interval</code></td><td>int</td><td><code>60</code></td><td>Interval in minutes between periodic snapshots when <code>save_mode: "snapshot"</code>.</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="auth-results">Authentication-Results Module (<code>auth_results</code>)</h3>
+      <p>
+        Aggregates results from all active authentication modules (<code>iprev</code>,
+        <code>spf</code>, <code>dkim</code>, <code>dmarc</code>, <code>arc</code>,
+        <code>bimi</code>) into a single RFC 8601 <code>Authentication-Results</code> header.
+      </p>
+      <pre><code>auth_results:
+  enabled: true</code></pre>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables stamping the aggregated RFC 8601 <code>Authentication-Results</code> header.</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="telemetry">Telemetry Module (<code>telemetry</code>)</h3>
+      <p>
+        Emits lightweight, zero-PII, fire-and-forget UDP datagrams at End-of-Message for external
+        metrics, logging, or threat-intelligence collectors. Sessions from
+        <code>trusted_networks</code> are skipped, and UDP write errors are ignored so telemetry
+        never affects mail delivery.
+      </p>
+      <p>
+        Each datagram consists of a 24-byte header (<code>GM</code> magic bytes, version
+        <code>0x01</code>, reserved byte, big-endian <code>key_id</code>, and a 16-byte truncated
+        HMAC-SHA256 tag computed over <code>header[0:8] + payload</code>) followed by a compact
+        Protobuf payload (sized to fit within an IPv6-safe 1280-byte UDP MTU).
+      </p>
+      <pre><code>telemetry:
+  enabled: true
+  targets:
+    - name: "collector-primary"
+      enabled: true
+      dest: "192.0.2.10:9100, 192.0.2.11:9100"   # Comma, space, or tab-separated host:port list
+      key_id: 1001
+      key: "file:/etc/gomilterd/keys/telemetry.key"
+      fields:
+        smtp.remote-ip: true
+        conn.flags: true
+        smtp.helo: true
+        smtp.rdns: true
+        smtp.mailfrom: true                     # Domain only (no local-part)
+        header.from: true                       # Domain only; omitted if identical to smtp.mailfrom</code></pre>
+
+      <p><strong>Target Parameters (<code>targets[]</code>)</strong></p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>name</code></td><td>string</td><td><code>target[i]</code></td><td>Optional label used in configuration error messages.</td></tr>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables this target.</td></tr>
+          <tr><td><code>dest</code></td><td>string</td><td><em>(Required)</em></td><td>One or more <code>host:port</code> UDP endpoints separated by commas, spaces, or tabs.</td></tr>
+          <tr><td><code>key_id</code></td><td>uint32</td><td><code>0</code></td><td>Unsigned 32-bit key identifier stamped into the packet header for receiver-side key lookup.</td></tr>
+          <tr><td><code>key</code></td><td>string</td><td><em>(Required)</em></td><td>Shared HMAC-SHA256 secret (minimum 16 bytes). Supports <code>file:/path/to/key</code>, <code>env:VAR</code>, or a literal string; even-length hex strings of 32+ characters are automatically hex-decoded.</td></tr>
+          <tr><td><code>fields</code></td><td>map</td><td><em>(All <code>true</code>)</em></td><td>Per-target boolean toggles for <code>smtp.remote-ip</code>, <code>conn.flags</code>, <code>smtp.helo</code>, <code>smtp.rdns</code>, <code>smtp.mailfrom</code>, and <code>header.from</code>. Only domains (never local-parts or message content) are transmitted.</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="custom-modules">Custom Modules</h3>
+      <p>
+        Integrating custom modules is straightforward. GoMilterD handles the milter protocol and
+        session lifecycle so each module can focus strictly on its own logic. A
+        <code>skeleton.go</code> file is included in the <code>main</code> package demonstrating the
+        interface functions required for any custom module.
+      </p>
+
+      <!-- 3. MTA Integration -->
+      <h2 id="mta-integration">MTA Integration</h2>
+      <h3>Postfix</h3>
+      <p>Add the following to <code>/etc/postfix/main.cf</code>:</p>
+      <pre><code># Milter Socket Connection
+smtpd_milters = unix:/var/run/gomilterd/gomilterd.sock
+non_smtpd_milters = $smtpd_milters
+
+# Failure Handling ('tempfail' queues mail on milter outage; 'accept' bypasses)
+milter_default_action = tempfail
+
+# Milter Protocol Version 6
+milter_protocol = 6
+
+# Required Macros
+milter_connect_macros = j i _ &#123;daemon_name&#125; &#123;daemon_port&#125; &#123;client_name&#125; &#123;client_ptr&#125; &#123;client_resolve&#125;
+milter_helo_macros = s &#123;tls_version&#125; &#123;cipher&#125; &#123;cipher_bits&#125; &#123;cert_authority&#125; &#123;cert_subject&#125; &#123;cert_issuer&#125;
+milter_mail_macros = i f &#123;auth_type&#125; &#123;auth_authen&#125; &#123;auth_author&#125; &#123;auth_method&#125;
+milter_rcpt_macros = i &#123;rcpt_addr&#125; &#123;rcpt_domain&#125;</code></pre>
+
+      <p>
+        For explicit submission tagging in <code>/etc/postfix/master.cf</code>, override
+        <code>milter_macro_daemon_name</code> on your submission services so GoMilterD
+        deterministically identifies them as outbound via <code>originating_daemons</code>:
+      </p>
+      <pre><code>submission inet n       -       y       -       -       smtpd
+  -o milter_macro_daemon_name=ORIGINATING
+
+submissions inet n      -       y       -       -       smtpd
+  -o smtpd_tls_wrappermode=yes
+  -o milter_macro_daemon_name=ORIGINATING</code></pre>
+
+      <div class="callout">
+        <strong>Postfix Chroot Note:</strong> If Postfix <code>smtpd</code> runs chrooted inside
+        <code>/var/spool/postfix</code>, set <code>address: "/var/spool/postfix/gomilterd/gomilterd.sock"</code>
+        in <code>gomilterd.yaml</code> and <code>smtpd_milters = unix:gomilterd/gomilterd.sock</code>
+        in <code>/etc/postfix/main.cf</code>.
+      </div>
+
+      <h3>Sendmail</h3>
+      <p>Add the following to <code>/etc/mail/sendmail.mc</code>, rebuild <code>sendmail.cf</code>, and restart Sendmail:</p>
+      <pre><code>dnl Expose required macros across SMTP phases
+define(`confMILTER_MACROS', `i, s, f, &#123;daemon_name&#125;, &#123;daemon_port&#125;, &#123;client_addr&#125;, &#123;client_name&#125;, &#123;client_resolve&#125;, &#123;mail_addr&#125;, &#123;auth_type&#125;, &#123;auth_authen&#125;')
+
+INPUT_MAIL_FILTER(`gomilterd', `S=local:/var/run/gomilterd/gomilterd.sock, T=R:4s')</code></pre>
+      <pre><code>make -C /etc/mail
+sudo systemctl restart sendmail</code></pre>
+
+      <!-- 4. Migrating Existing Milters -->
+      <h2 id="migration">Migrating Existing Milters (<code>convert.py</code>)</h2>
+      <p>
+        GoMilterD includes a zero-dependency Python 3 migration script (<code>convert.py</code>)
+        that inspects your existing Postfix or Sendmail configuration and companion milter files
+        to generate a starter <code>gomilterd.yaml</code>.
+      </p>
+      <pre><code># Auto-detect Postfix or Sendmail and print starter YAML to stdout
+python3 convert.py
+
+# Write directly to /etc/gomilterd/gomilterd.yaml
+sudo python3 convert.py -o /etc/gomilterd/gomilterd.yaml
+
+# Explicitly target Sendmail or custom config paths
+python3 convert.py --mta sendmail --sendmail-mc /etc/mail/sendmail.mc -o gomilterd.yaml</code></pre>
+
+      <h3>CLI Options</h3>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Flag</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>--mta</code></td><td><code>auto</code></td><td>Target MTA to inspect: <code>auto</code>, <code>postfix</code>, or <code>sendmail</code>.</td></tr>
+          <tr><td><code>--main-cf</code></td><td><code>/etc/postfix/main.cf</code></td><td>Path to Postfix <code>main.cf</code>.</td></tr>
+          <tr><td><code>--master-cf</code></td><td><code>/etc/postfix/master.cf</code></td><td>Path to Postfix <code>master.cf</code>.</td></tr>
+          <tr><td><code>--sendmail-mc</code></td><td><code>/etc/mail/sendmail.mc</code></td><td>Path to Sendmail <code>sendmail.mc</code>.</td></tr>
+          <tr><td><code>--sendmail-cf</code></td><td><code>/etc/mail/sendmail.cf</code></td><td>Path to Sendmail <code>sendmail.cf</code> (fallback if <code>sendmail.mc</code> is absent).</td></tr>
+          <tr><td><code>-o</code>, <code>--output</code></td><td><em>(stdout)</em></td><td>Output path for the generated <code>gomilterd.yaml</code>.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>What It Imports</h3>
+      <ul>
+        <li>
+          <strong>MTA Settings &amp; RBLs:</strong> Reads <code>myhostname</code>,
+          <code>mynetworks</code>, <code>smtpd_milters</code>, <code>master.cf</code>
+          <code>milter_macro_daemon_name</code> overrides, and <code>smtpd</code>/<code>cleanup</code>
+          chroot status (automatically placing the Unix socket inside
+          <code>/var/spool/postfix/gomilterd/gomilterd.sock</code> when chrooted). Native Postfix
+          RBLs (<code>reject_rbl_client</code>, <code>reject_rhsbl_*</code>,
+          <code>postscreen_dnsbl_sites</code>) and Sendmail <code>FEATURE(dnsbl)</code> /
+          <code>FEATURE(enhdnsbl)</code> zones are converted into <code>dnsbl.zones</code>.
+        </li>
+        <li>
+          <strong>Companion Milters:</strong> Automatically parses OpenDKIM,
+          <code>dkimpy-milter</code>, OpenDMARC, OpenARC, <code>smf-spf</code>,
+          <code>spf-milter</code> (Rust), <code>pyspf-milter</code> (Python),
+          <code>clamav-milter</code>, <code>milter-greylist</code>, and Fastmail
+          <code>authentication_milter</code> (<code>authentication_milter.json</code>) for keys,
+          trusted networks, actions, and sockets.
+        </li>
+        <li>
+          <strong>Manual Review Flags:</strong> Emits <code># TODO</code> comments in the generated
+          YAML for any detected <code>rspamd</code>, <code>amavisd-milter</code>,
+          <code>rbl-milter</code>, <code>milter-manager</code>, or unrecognized milter sockets, as
+          well as mismatched Postfix <code>smtpd</code>/<code>cleanup</code> chroot settings.
+        </li>
+      </ul>
+
+      <div class="callout">
+        <strong>Before cutting over:</strong> Review all <code># TODO</code> comments in the
+        generated file and run <code>gomilterd</code> with <code>pre_flight_check: true</code>
+        before routing live MTA traffic to it.
+      </div>
+
+      <!-- 5. Signals & Lifecycle -->
+      <h2 id="signals">Signals &amp; Lifecycle Management</h2>
+      <ul>
+        <li>
+          <strong><code>SIGHUP</code>:</strong> Reloads <code>gomilterd.yaml</code> atomically
+          without dropping active connections. New connections immediately receive the updated
+          configuration snapshot; if <code>network</code> or <code>address</code> changed, the
+          listener rebinds seamlessly.
+        </li>
+        <li>
+          <strong><code>SIGINT</code> / <code>SIGTERM</code>:</strong> Initiates a graceful shutdown
+          with a 15-second drain timeout for in-flight SMTP sessions.
+        </li>
+      </ul>
+
+      <!-- 6. Standards & References -->
+      <h2 id="standards">Standards &amp; References</h2>
+      <ul>
+        <li><strong>Authentication-Results &amp; IPRev:</strong> <a href="https://datatracker.ietf.org/doc/html/rfc8601" target="_blank" rel="noopener">RFC 8601</a></li>
+        <li><strong>SPF (Sender Policy Framework):</strong> <a href="https://datatracker.ietf.org/doc/html/rfc7208" target="_blank" rel="noopener">RFC 7208</a></li>
+        <li><strong>DKIM (DomainKeys Identified Mail):</strong> <a href="https://datatracker.ietf.org/doc/html/rfc6376" target="_blank" rel="noopener">RFC 6376</a>, <a href="https://datatracker.ietf.org/doc/html/rfc8301" target="_blank" rel="noopener">RFC 8301</a>, <a href="https://datatracker.ietf.org/doc/html/rfc8463" target="_blank" rel="noopener">RFC 8463</a></li>
+        <li><strong>DMARC:</strong> <a href="https://datatracker.ietf.org/doc/html/rfc7489" target="_blank" rel="noopener">RFC 7489</a></li>
+        <li><strong>ARC (Authenticated Received Chain):</strong> <a href="https://datatracker.ietf.org/doc/html/rfc8617" target="_blank" rel="noopener">RFC 8617</a></li>
+        <li><strong>BIMI:</strong> <a href="https://bimigroup.org/implementation-guide/" target="_blank" rel="noopener">BIMI Group Specifications</a></li>
+        <li><strong>DNSBL-Results Header:</strong> <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>draft-schneider-dnsbl-results-00.txt</code></a></li>
+      </ul>
+
+      <!-- 7. Artwork & Trademark Notice -->
+      <h2 id="artwork">Artwork &amp; Trademark Notice</h2>
+      <p>
+        The GoMilterD logo is derived from the Go gopher, originally designed by Ren&eacute;e French
+        and licensed under
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Creative Commons 4.0 Attribution (CC BY 4.0)</a>.
+      </p>
+      <p>
+        GoMilterD is an independent project and is not affiliated with, endorsed by, or an official
+        release of Google or the Go project.
+      </p>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>GoMilterD</strong> &middot; Mail Filter Daemon &middot; &copy; 2026 Threat InSites Inc DBA EmailAbuse.Net</div>
+      <div><a href="quickstart.html">Quick Start</a> &middot; <a href="index.html">&larr; Back to Home</a></div>
+    </div>
+  </footer>
+
+</body>
+</html>

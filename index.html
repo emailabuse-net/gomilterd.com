@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GoMilterD — High-Performance Go Email Milter Daemon</title>
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a href="index.html" class="brand">
+        <span class="go">Go</span><span class="bl">Milter</span><span class="d">D</span>
+      </a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#modules">Modules</a></li>
+          <li><a href="#compare">Compare</a></li>
+          <li><a href="quickstart.html">Quick Start</a></li>
+          <li><a href="docs.html">Docs</a></li>
+          <li><a href="https://github.com/emailabuse-net/gomilterd/" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <span class="badge badge-cyan">AGPLv3 OPEN SOURCE &middot; POSTFIX &amp; SENDMAIL</span>
+            <h1>One high-performance Go milter to replace the entire legacy stack.</h1>
+            <p>
+              SPF, DKIM, DMARC, ARC, BIMI, IPRev, DNSBLs, streaming ClamAV, greylisting, and telemetry feeds: one Go binary, one socket, and one YAML config.
+            </p>
+            <div class="hero-actions">
+              <a href="quickstart.html" class="btn btn-primary">Quick Start</a>
+              <a href="docs.html" class="btn btn-secondary">Read Documentation</a>
+            </div>
+          </div>
+
+          <div class="hero-logo-wrap">
+            <img src="gomilterd-logo.webp" alt="GoMilterD Mail Filter Daemon Logo" class="hero-logo" />
+          </div>
+        </div>
+
+        <!-- Live Header Output Strip -->
+        <div class="terminal-strip">
+          <div class="terminal-bar mono">
+            <span>milter protocol v6 &middot; async DNS &amp; streaming MIME</span>
+            <span class="badge badge-cyan">AUTHENTICATED &middot; PASS</span>
+          </div>
+          <div class="terminal-body mono">
+            <div class="t-txt">Authentication-Results: mx.example.com;</div>
+            <div class="t-hit">&nbsp;&nbsp;iprev=pass policy.iprev=198.51.100.25 (mail.sender.org);</div>
+            <div class="t-hit">&nbsp;&nbsp;spf=pass smtp.mailfrom=alice@sender.org;</div>
+            <div class="t-hit">&nbsp;&nbsp;dkim=pass header.d=sender.org header.s=mail;</div>
+            <div class="t-hit">&nbsp;&nbsp;dmarc=pass header.from=sender.org; arc=pass</div>
+            <div class="t-txt">DNSBL-Results: mx.example.com; ip=pass smtp.remote-ip=198.51.100.25 dns.zone=ip.bl.example.com</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Architecture</div>
+        <h2 class="section-title">Built for modern, high-volume mail gateways</h2>
+        <p class="section-lead">
+          Eliminate fragile multi-milter socket chains, redundant DNS lookups, and unmaintained C daemons.
+        </p>
+
+        <div class="card-grid-3">
+          <div class="card">
+            <h3>Asynchronous Pipeline</h3>
+            <p>
+              I/O-heavy modules (IPRev, SPF, BIMI, DNSBL, ClamAV) start work as soon as their SMTP
+              phase arrives and synchronize cleanly at End-of-Message.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Atomic <code>SIGHUP</code> Reloads</h3>
+            <p>
+              Reload <code>gomilterd.yaml</code>, DKIM/ARC keys, and DNSBL rules without dropping
+              active SMTP sessions. Built-in pre-flight checks validate configs before swapping.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Zero-Disk Streaming</h3>
+            <p>
+              Messages stream directly to <code>clamd</code> via <code>zINSTREAM</code>,
+              while a 32-shard in-memory greylist store and shared resolver pool keep latency flat.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Built-in Modules -->
+    <section id="modules" class="section">
+      <div class="container">
+        <div class="section-eyebrow">All-In-One Suite</div>
+        <h2 class="section-title">Built-In Modules</h2>
+        <p class="section-lead">
+          Enable only what you need in <code>gomilterd.yaml</code>, or drop in custom Go modules using <code>skeleton.go</code>.
+        </p>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Module</th>
+              <th>Standard / Protocol</th>
+              <th>Capabilities</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>iprev</code></td>
+              <td>RFC 8601 (FCrDNS)</td>
+              <td>Async <code>IP &rarr; PTR &rarr; A/AAAA</code> verification; shares <code>smtp.rdns</code> with DNSBL</td>
+            </tr>
+            <tr>
+              <td><code>spf</code></td>
+              <td>RFC 7208</td>
+              <td>Async <code>HELO</code> &amp; <code>MAIL FROM</code> evaluation with configurable lookup limits and trace headers</td>
+            </tr>
+            <tr>
+              <td><code>dkim</code></td>
+              <td>RFC 6376</td>
+              <td>Verifies incoming signatures (configurable <code>max_signatures</code>, default 3) and signs outbound mail with RSA keys</td>
+            </tr>
+            <tr>
+              <td><code>dmarc</code></td>
+              <td>RFC 7489</td>
+              <td>Evaluates domain <code>adkim</code>/<code>aspf</code> alignment against <code>From</code> using collected SPF and DKIM results</td>
+            </tr>
+            <tr>
+              <td><code>arc</code></td>
+              <td>RFC 8617</td>
+              <td>Validates incoming chains and seals forwarded/mailing-list traffic</td>
+            </tr>
+            <tr>
+              <td><code>bimi</code></td>
+              <td>BIMI Group</td>
+              <td>Speculative <code>BIMI-Selector</code> lookups at EOH with VMC validation and <code>BIMI-Location</code> stamping</td>
+            </tr>
+            <tr>
+			  <td><code>dnsbl</code></td>
+              <td><a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a></td>
+              <td>Async IPv4/IPv6/domain/hash lookups, commercial <code>&#123;key&#125;</code> redaction, and <code>DNSBL-Results</code> headers</td>
+            </tr>
+            <tr>
+              <td><code>clamav</code></td>
+              <td>ClamAV <code>zINSTREAM</code></td>
+              <td>Streams raw message headers and body chunks over Unix or TCP sockets without buffering to disk</td>
+            </tr>
+            <tr>
+              <td><code>greylist</code></td>
+              <td>Triplet Deferral</td>
+              <td>32-shard FNV-1a in-memory store with subnet matching and optional snapshot or WAL persistence</td>
+            </tr>
+            <tr>
+              <td><code>auth_results</code></td>
+              <td>RFC 8601</td>
+              <td>Aggregates all active authentication modules into a single <code>Authentication-Results</code> header</td>
+            </tr>
+			<tr>
+              <td><code>telemetry</code></td>
+              <td>UDP / Protobuf + HMAC</td>
+              <td>Zero-PII, UDP datagrams with HMAC-SHA256 authentication</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Side-by-Side Comparison -->
+    <section id="compare" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Consolidation</div>
+        <h2 class="section-title">Replace 7+ fragile milters with one socket</h2>
+        <p class="section-lead">
+          Stop babysitting half a dozen separate daemons, init scripts, and conflicting DNS caches.
+        </p>
+
+        <div class="card-grid-2">
+          <div>
+            <div class="compare-pane-header">
+              <span>Legacy Postfix Milter Chain</span>
+              <span class="badge badge-threat">FRAGILE</span>
+            </div>
+            <pre class="code-muted"><code># /etc/postfix/main.cf
+smtpd_milters =
+  unix:/var/run/spf-milter/spf.sock,            # Python
+  unix:/var/run/opendkim/opendkim.sock,
+  unix:/var/run/opendmarc/opendmarc.sock,
+  unix:/var/run/openarc/openarc.sock,
+  unix:/var/run/authmilter/authmilter.sock,     # Perl: IPRev &amp; BIMI
+  unix:/var/run/milter-greylist/greylist.sock,
+  unix:/var/run/clamav/clamav-milter.sock
+
+# Separate list required so SPF/DMARC/greylist don't hit local mail
+non_smtpd_milters =
+  unix:/var/run/opendkim/opendkim.sock,
+  unix:/var/run/openarc/openarc.sock
+
+milter_protocol = 6
+milter_default_action = tempfail
+
+# Synchronous DNSBL checks (no header/Received-hop or DNSBL-Results support)
+smtpd_recipient_restrictions =
+  reject_rbl_client ip.bl.example.com=127.0.0.2,
+  reject_rhsbl_sender dom.example.com=127.0.0.2,
+  reject_rhsbl_helo dom.example.com=127.0.0.2,
+  reject_rhsbl_reverse_client dom.example.com=127.0.0.2
+
+# 7 daemons, 7 config formats, 7 init scripts, duplicate DNS lookups</code></pre>
+          </div>
+
+          <div>
+            <div class="compare-pane-header">
+              <span>Postfix + <code>GoMilterD</code></span>
+              <span class="badge badge-cyan">UNIFIED</span>
+            </div>
+            <pre><code># /etc/postfix/main.cf
+smtpd_milters = unix:/var/run/gomilterd/gomilterd.sock
+non_smtpd_milters = $smtpd_milters
+milter_protocol = 6
+milter_default_action = tempfail
+
+# 1 binary, 1 YAML config, shared async DNS pool</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Licensing & Extensibility -->
+    <section class="section">
+      <div class="container">
+        <div class="card-grid-2">
+          <div class="card">
+            <span class="badge badge-cyan" style="margin-bottom: 0.75rem;">OPEN SOURCE</span>
+            <h3>AGPLv3 Core &amp; Modules</h3>
+            <p>
+              The full milter daemon, protocol engine, and all built-in authentication, DNSBL,
+              ClamAV, and greylisting modules are freely available under the GNU AGPLv3 license.
+            </p>
+          </div>
+          <div class="card">
+            <span class="badge badge-orange" style="margin-bottom: 0.75rem;">EXTENSIBLE</span>
+            <h3>Drop-In Custom Go Modules</h3>
+            <p>
+              GoMilterD handles the milter protocol, session state, and async lifecycle so your
+              custom modules can focus strictly on policy logic. Start from the included
+              <code>skeleton.go</code> template.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>GoMilterD</strong> &middot; Mail Filter Daemon &middot; &copy; 2026 Threat InSites Inc DBA EmailAbuse.Net</div>
+      <div>Licensed under AGPLv3 &middot; <a href="docs.html">Documentation</a> &middot; <a href="docs.html#artwork">Artwork Notice</a></div>
+    </div>
+  </footer>
+
+</body>
+</html>
