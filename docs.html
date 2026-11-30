@@ -802,9 +802,9 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
 
       <h3 id="clamav">ClamAV Module (<code>clamav</code>)</h3>
       <p>
-        Streams MIME attachments and <code>application/*</code> parts directly to <code>clamd</code>
-        over Unix or TCP sockets using <code>zINSTREAM</code> without buffering entire messages to
-        disk.
+        Streams raw message headers and body chunks directly to <code>clamd</code> over Unix or
+        TCP sockets using <code>zINSTREAM</code> without buffering entire messages to disk,
+        letting <code>libclamav</code> handle format detection and MIME unpacking natively.
       </p>
       <pre><code>clamav:
   enabled: true
@@ -819,7 +819,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
     virus: "reject"
     fail: "tempfail"
 
-  max_file_size: 26214400                    # 25 MB per attachment (0 = unlimited)
+  max_file_size: 26214400                    # 25 MB max streamed message size (0 = unlimited)
   dial_timeout_ms: 2000
   read_timeout_ms: 10000</code></pre>
 
