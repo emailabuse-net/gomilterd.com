@@ -600,7 +600,11 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
         Queries IPv4, IPv6, domain, and hash reputation zones asynchronously across SMTP
         phases and message headers, caching lookups per session. Non-public IP space (IANA
         reserved/RFC 1918, multicast, and US DoD blocks) is automatically skipped for both direct
-        IP queries and header IP extraction. Positive hits optionally trigger a
+        IP queries and header IP extraction. For <code>hash</code> zones, email addresses are
+        canonicalized before hashing (lowercasing, trimming whitespace and angle brackets,
+        converting domain names to lowercase ASCII via IDNA, stripping <code>+</code> subaddress
+        tags, folding <code>googlemail.com</code> to <code>gmail.com</code>, and stripping dots
+        from <code>gmail.com</code> local parts). Positive hits optionally trigger a
         <code>TXT</code> query for diagnostic context, and outcomes are recorded in a standardized
         <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> header for
         downstream scoring engines.
@@ -649,7 +653,29 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>fetch_txt</code></td><td>bool</td><td><code>true</code></td><td>Performs a <code>TXT</code> lookup on positive <code>A</code>-record hits for <code>dns.txt</code> metadata.</td></tr>
           <tr><td><code>result</code></td><td>string</td><td><code>"pass"</code></td><td>Default <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> status when unlisted (<code>NXDOMAIN</code>): <code>pass</code>, <code>fail</code>, <code>neutral</code>, <code>policy</code>, <code>unknown</code>, or <code>ignore</code> (omits entry from header).</td></tr>
           <tr><td><code>action</code></td><td>string</td><td><code>"none"</code></td><td>Default milter action when unlisted (<code>NXDOMAIN</code>): <code>none</code>, <code>reject</code>, <code>tempfail</code>, or <code>quarantine</code>.</td></tr>
+          <tr><td><code>hash</code></td><td>object</td><td><em>(See below)</em></td><td>Hash digest and encoding settings for <code>type: hash</code> zones (<code>algorithm</code>, <code>bits</code>, <code>encoding</code>).</td></tr>
           <tr><td><code>rules</code></td><td>list</td><td><code>[]</code></td><td>Ordered list of <code>A</code>-record match rules.</td></tr>
+        </tbody>
+      </table>
+
+      <p><strong>Hash Parameters (<code>zones[].hash</code>)</strong></p>
+      <p>
+        When <code>type</code> is <code>hash</code>, <code>hash</code> controls how normalized email
+        addresses are digested and encoded into a single DNS label (at most 63 octets).
+      </p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>algorithm</code></td><td>string</td><td><code>"md5"</code></td><td>Hash algorithm: <code>sha256</code>, <code>sha1</code>, <code>md5</code>, <code>sha512</code>, or <code>blake2b-256</code>.</td></tr>
+          <tr><td><code>bits</code></td><td>int</td><td><code>0</code> <em>(maximum)</em></td><td>Digest bit length. Capped to fit a 63-character DNS label: up to <code>252</code> bits for <code>base16</code> (4 bits/char) and up to <code>315</code> bits for <code>base32</code> / <code>base32hex</code> (5 bits/char).</td></tr>
+          <tr><td><code>encoding</code></td><td>string</td><td><code>"base16"</code></td><td>Hash value label encoding: <code>base16</code> (<code>hex</code>), <code>base32</code>, or <code>base32hex</code>.</td></tr>
         </tbody>
       </table>
 
@@ -666,8 +692,8 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>smtp.remote-ip</code></td><td><code>ip4</code>, <code>ip6</code></td><td>Connecting SMTP client IP address.</td></tr>
           <tr><td><code>smtp.helo</code></td><td><code>domain</code>, <code>ip4</code>, <code>ip6</code></td><td>Domain name or address literal from <code>HELO</code>/<code>EHLO</code>.</td></tr>
           <tr><td><code>smtp.rdns</code></td><td><code>domain</code></td><td>Reverse DNS (<code>PTR</code>) hostname from the <code>iprev</code> module (falls back to MTA connect-phase macros if <code>iprev</code> is disabled).</td></tr>
-          <tr><td><code>smtp.mailfrom</code></td><td><code>domain</code>, <code>hash</code></td><td>Envelope sender domain (<code>domain</code>) or full address (<code>hash</code>) from <code>MAIL FROM</code>.</td></tr>
-          <tr><td><code>smtp.rcptto</code></td><td><code>domain</code>, <code>hash</code></td><td>Envelope recipient domain (<code>domain</code>) or full address (<code>hash</code>) from <code>RCPT TO</code>.</td></tr>
+          <tr><td><code>smtp.mailfrom</code></td><td><code>domain</code>, <code>hash</code></td><td>Envelope sender domain (<code>domain</code>) or normalized email address (<code>hash</code>) from <code>MAIL FROM</code>.</td></tr>
+          <tr><td><code>smtp.rcptto</code></td><td><code>domain</code>, <code>hash</code></td><td>Envelope recipient domain (<code>domain</code>) or normalized email address (<code>hash</code>) from <code>RCPT TO</code>.</td></tr>
           <tr><td><code>header.received[:&lt;selector&gt;]</code></td><td><code>ip4</code>, <code>ip6</code>, <code>domain</code></td><td>Relay IP address (<code>ip4</code>/<code>ip6</code>) or relay hostname/HELO domain (<code>domain</code>) from untrusted, publicly routable <code>Received</code> headers.</td></tr>
           <tr><td><code>header.&lt;name&gt;[:&lt;selector&gt;]</code></td><td><code>domain</code>, <code>hash</code>, <code>ip4</code>, <code>ip6</code></td><td>Extracts IPs from IP headers (<code>X-Originating-IP</code>, <code>X-Sender-IP</code>, <code>X-Real-IP</code>, <code>X-Forwarded-For</code>, <code>X-Client-IP</code>), domains from <code>Message-ID</code>/<code>In-Reply-To</code>, and addresses/domains from other RFC 5322 headers (e.g., <code>header.from</code>, <code>header.reply-to</code>, <code>header.return-path</code>).</td></tr>
         </tbody>
@@ -787,6 +813,24 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           action: "reject"
           comment: "phish"
 
+    # Email Hash Blocklist (MD5 / Base16, e.g. SURBL HashBL style)
+    - name: "hash.bl.example.com"
+      type: "hash"
+      sources:
+        - "smtp.mailfrom"
+        - "header.from"
+      hash:
+        algorithm: "md5"
+        bits: 128
+        encoding: "base16"
+      fetch_txt: true
+      result: "ignore"
+      action: "none"
+      rules:
+        - match: "127.0.0.2"
+          result: "fail"
+          action: "reject"
+
     # IPv4 Allowlist (DNSWL)
     - name: "list.dnswl.example.com"
       type: "ip4"
@@ -799,7 +843,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
         - match: "127.0.0.0/16"
           result: "pass"
           action: "none"</code></pre>
-
+		  
       <h3 id="clamav">ClamAV Module (<code>clamav</code>)</h3>
       <p>
         Streams raw message headers and body chunks directly to <code>clamd</code> over Unix or
