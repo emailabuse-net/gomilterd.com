@@ -627,8 +627,9 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>resolvers</code></td><td>list</td><td>Global</td><td>Optional module-level DNS resolver overrides.</td></tr>
           <tr><td><code>timeout_ms</code></td><td>int</td><td>Global</td><td>Optional module-level DNS query timeout in milliseconds.</td></tr>
           <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges exempt from connecting-IP checks and skipped when extracting IPs from headers.</td></tr>
-          <tr><td><code>zones</code></td><td>list</td><td><code>[]</code></td><td>List of reputation zones to query.</td></tr>
-          <tr><td><code>keys</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Named customer/API keys for commercial DNSBLs. Supports <code>env:VAR</code>, <code>$&#123;VAR&#125;</code>, <code>file:/path/to/key</code>, or literal string. Referenced via <code>&#123;key_name&#125;</code> and automatically stripped from headers, logs, and reject messages.</td></tr>
+          <tr><td><code>keys</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Named customer/API keys for commercial DNSBLs. Values support <code>env:VAR</code>, <code>$&#123;VAR&#125;</code>, <code>file:/path/to/key</code>, or a literal string. Referenced in zone names via <code>&#123;key_name&#125;</code> and automatically stripped from <a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> headers, logs, and reject messages.</td></tr>
+          <tr><td><code>include</code></td><td>list</td><td><code>[]</code></td><td>One or more YAML file paths, directories (loads <code>*.yaml</code>/<code>*.yml</code> in lexical order), or glob patterns (e.g., <code>/etc/gomilterd/dnsbl.d/*.yaml</code>) containing drop-in <code>zones</code> definitions. Relative paths are resolved against the directory of <code>gomilterd.yaml</code>.</td></tr>
+          <tr><td><code>zones</code></td><td>list</td><td><code>[]</code></td><td>Inline list of reputation zones to query. Merged with any zones loaded via <code>include</code>.</td></tr>
         </tbody>
       </table>
 
@@ -749,6 +750,33 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
         <li><strong>Unlisted (<code>NXDOMAIN</code>):</strong> Falls back to the zone's <code>result</code> (default <code>pass</code>) and <code>action</code> (default <code>none</code>).</li>
         <li><strong>DNS failure:</strong> Recorded as <code>temperror</code> (timeout/<code>SERVFAIL</code>) or <code>permerror</code> with <code>action: none</code>.</li>
       </ol>
+	  
+	  <p><strong>Drop-In Zone Includes (<code>include</code>)</strong></p>
+      <p>
+        DNSBL providers and operators can distribute standalone zone definitions as drop-in YAML
+        files referenced via <code>dnsbl.include</code>.
+      </p>
+      <ul>
+        <li><strong>Paths &amp; Globs:</strong> Accepts a single string or a list of explicit files, directories (loads all <code>*.yaml</code> and <code>*.yml</code> files sorted lexicographically), or glob patterns (e.g., <code>/etc/gomilterd/dnsbl.d/*.yaml</code>). Relative paths are resolved from the directory containing <code>gomilterd.yaml</code>. Missing explicit files/directories fail startup; globs matching zero files are ignored.</li>
+        <li><strong>Scoped Schema:</strong> Included files are strictly validated and may only define a top-level <code>zones:</code> list&mdash;they cannot override module-level settings such as <code>enabled</code>, <code>apply_results</code>, <code>trusted_networks</code>, or <code>keys</code>.</li>
+        <li><strong>Shared Keys &amp; Deduplication:</strong> Drop-in zones can reference <code>&#123;key_name&#125;</code> placeholders declared in the main <code>dnsbl.keys</code> map. Duplicate zone names across inline <code>zones</code> and included files are rejected on startup or <code>SIGHUP</code> reload.</li>
+      </ul>
+
+      <p><strong>Example Drop-In File (<code>/etc/gomilterd/dnsbl.d/provider-a.yaml</code>):</strong></p>
+      <pre><code>zones:
+  - name: "ip.&#123;provider_a&#125;.bl.example.com"
+    type: "ip4"
+    sources:
+      - "smtp.remote-ip"
+      - "header.received:2"
+    fetch_txt: true
+    result: "pass"
+    action: "none"
+    rules:
+      - match: "127.0.0.2"
+        result: "fail"
+        action: "reject"
+        comment: "listed"</code></pre>
 
       <pre><code>dnsbl:
   enabled: true
@@ -762,6 +790,10 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
   keys:
     provider_a: "env:DNSBL_KEY_A"
     provider_b: "file:/etc/gomilterd/keys/provider_b.key"
+
+  include:
+    - "/etc/gomilterd/dnsbl.d/"           # Loads all *.yaml / *.yml in lexical order
+    - "./feeds/custom-bl.yaml"            # Relative to gomilterd.yaml's directory
 
   zones:
     # Keyed Commercial IPv4 Blocklist (key is stripped from headers/rejects)
