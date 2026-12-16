@@ -135,8 +135,8 @@
             </tr>
             <tr>
               <td><code>dkim</code></td>
-              <td>RFC 6376</td>
-              <td>Verifies incoming signatures (configurable <code>max_signatures</code>, default 3) and signs outbound mail with RSA keys</td>
+              <td>RFC 6376 / RFC 8463</td>
+              <td>Verifies incoming signatures (configurable <code>max_signatures</code>, default 3) and signs outbound mail with RSA or Ed25519 keys</td>
             </tr>
             <tr>
               <td><code>dmarc</code></td>
@@ -154,8 +154,8 @@
               <td>Speculative <code>BIMI-Selector</code> lookups at EOH with VMC validation and <code>BIMI-Location</code> stamping</td>
             </tr>
             <tr>
-			  <td><code>dnsbl</code></td>
-              <td><a href="https://www.ietf.org/archive/id/draft-schneider-dnsbl-results-00.html" target="_blank" rel="noopener"><code>DNSBL-Results</code></a></td>
+              <td><code>dnsbl</code></td>
+              <td><a href="https://datatracker.ietf.org/doc/draft-schneider-dnsbl-results/" target="_blank" rel="noopener"><code>DNSBL-Results</code></a></td>
               <td>Async IPv4/IPv6/domain/hash lookups, commercial <code>&#123;key&#125;</code> redaction, and <code>DNSBL-Results</code> headers</td>
             </tr>
             <tr>
@@ -173,7 +173,7 @@
               <td>RFC 8601</td>
               <td>Aggregates all active authentication modules into a single <code>Authentication-Results</code> header</td>
             </tr>
-			<tr>
+            <tr>
               <td><code>telemetry</code></td>
               <td>UDP / Protobuf + HMAC</td>
               <td>Zero-PII, UDP datagrams with HMAC-SHA256 authentication</td>
@@ -200,18 +200,18 @@
             </div>
             <pre class="code-muted"><code># /etc/postfix/main.cf
 smtpd_milters =
-  unix:/var/run/spf-milter/spf.sock,            # Python
-  unix:/var/run/opendkim/opendkim.sock,
-  unix:/var/run/opendmarc/opendmarc.sock,
-  unix:/var/run/openarc/openarc.sock,
-  unix:/var/run/authmilter/authmilter.sock,     # Perl: IPRev &amp; BIMI
-  unix:/var/run/milter-greylist/greylist.sock,
-  unix:/var/run/clamav/clamav-milter.sock
+  unix:/run/spf-milter/spf.sock,            # Python
+  unix:/run/opendkim/opendkim.sock,
+  unix:/run/opendmarc/opendmarc.sock,
+  unix:/run/openarc/openarc.sock,
+  unix:/run/authmilter/authmilter.sock,     # Perl: IPRev &amp; BIMI
+  unix:/run/milter-greylist/greylist.sock,
+  unix:/run/clamav/clamav-milter.sock
 
 # Separate list required so SPF/DMARC/greylist don't hit local mail
 non_smtpd_milters =
-  unix:/var/run/opendkim/opendkim.sock,
-  unix:/var/run/openarc/openarc.sock
+  unix:/run/opendkim/opendkim.sock,
+  unix:/run/openarc/openarc.sock
 
 milter_protocol = 6
 milter_default_action = tempfail
@@ -232,7 +232,7 @@ smtpd_recipient_restrictions =
               <span class="badge badge-cyan">UNIFIED</span>
             </div>
             <pre><code># /etc/postfix/main.cf
-smtpd_milters = unix:/var/run/gomilterd/gomilterd.sock
+smtpd_milters = unix:/run/gomilterd/gomilterd.sock
 non_smtpd_milters = $smtpd_milters
 milter_protocol = 6
 milter_default_action = tempfail

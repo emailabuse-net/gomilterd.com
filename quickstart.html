@@ -80,7 +80,7 @@ sudo install -m 755 gomilterd /usr/local/bin/gomilterd</code></pre>
       </div>
       <p>Or create <code>/etc/gomilterd/gomilterd.yaml</code> from scratch with core authentication enabled:</p>
       <pre><code>network: "unix"
-address: "/var/run/gomilterd/gomilterd.sock"
+address: "/run/gomilterd/gomilterd.sock"
 max_connections: 1024
 
 authserv_id: "mx.example.com"
@@ -120,7 +120,7 @@ auth_results:
 
       <h2 id="postfix">4. Wire Into Postfix</h2>
       <p>Add the milter socket and required macros to <code>/etc/postfix/main.cf</code>:</p>
-      <pre><code>smtpd_milters = unix:/var/run/gomilterd/gomilterd.sock
+      <pre><code>smtpd_milters = unix:/run/gomilterd/gomilterd.sock
 non_smtpd_milters = $smtpd_milters
 milter_default_action = tempfail
 milter_protocol = 6
@@ -147,10 +147,10 @@ milter_rcpt_macros = i &#123;rcpt_addr&#125; &#123;rcpt_domain&#125;</code></pre
 
       <h2 id="next-steps">Next Steps</h2>
       <ul>
-        <li><strong>Outbound DKIM &amp; ARC signing:</strong> Generate 2048-bit RSA keys, enable signing, and optionally tag Postfix submission services with <code>ORIGINATING</code> &rarr; <a href="docs.html#dkim">DKIM Module</a>, <a href="docs.html#arc">ARC Module</a> &amp; <a href="docs.html#mta-integration">MTA Integration</a>.</li>
+        <li><strong>Outbound DKIM &amp; ARC signing:</strong> Generate 2048-bit RSA or Ed25519 keys, enable signing, and optionally tag Postfix submission services with <code>ORIGINATING</code> &rarr; <a href="docs.html#dkim">DKIM Module</a>, <a href="docs.html#arc">ARC Module</a> &amp; <a href="docs.html#mta-integration">MTA Integration</a>.</li>
         <li><strong>Async DNSBLs &amp; <code>DNSBL-Results</code>:</strong> Configure IPv4/IPv6/domain/hash zones and commercial keys &rarr; <a href="docs.html#dnsbl">DNSBL Module</a>.</li>
         <li><strong>Content &amp; traffic filtering:</strong> Enable streaming <a href="docs.html#clamav">ClamAV</a> and 32-shard <a href="docs.html#greylist">Greylisting</a>.</li>
-		<li><strong>Zero-PII UDP telemetry:</strong> Emit lightweight, HMAC-authenticated Protobuf datagrams to external collectors &rarr; <a href="docs.html#telemetry">Telemetry Module</a>.</li>
+        <li><strong>Zero-PII UDP telemetry:</strong> Emit lightweight, HMAC-authenticated Protobuf datagrams to external collectors &rarr; <a href="docs.html#telemetry">Telemetry Module</a>.</li>
       </ul>
     </article>
   </div>
