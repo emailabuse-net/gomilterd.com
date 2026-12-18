@@ -231,7 +231,7 @@ pre_flight_verbose: false</code></pre>
             <td><code>pre_flight_verbose</code></td>
             <td>bool</td>
             <td><code>false</code></td>
-            <td>Enables verbose diagnostic logging during pre-flight checks.</td>
+            <td>Enables verbose diagnostic logging during pre-flight checks and logs unconfigured or disabled modules on startup/reload.</td>
           </tr>
         </tbody>
       </table>
@@ -636,7 +636,10 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
         Queries IPv4, IPv6, domain, and hash reputation zones asynchronously across SMTP
         phases and message headers, caching lookups per session. Non-public IP space (IANA
         reserved/RFC 1918, multicast, and US DoD blocks) is automatically skipped for both direct
-        IP queries and header IP extraction. For <code>hash</code> zones, email addresses are
+        IP queries and header IP extraction, and <code>domain</code> zones automatically skip
+        non-public or local hostnames (e.g., <code>localhost</code>,
+        <code>localhost.localdomain</code>) via the Public Suffix List. For <code>hash</code>
+        zones, email addresses are
         canonicalized before hashing (lowercasing, trimming whitespace and angle brackets,
         converting domain names to lowercase ASCII via IDNA, stripping <code>+</code> subaddress
         tags, folding <code>googlemail.com</code> to <code>gmail.com</code>, and stripping dots
@@ -1059,9 +1062,10 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
       <p>
         Emits lightweight, zero-PII, fire-and-forget UDP datagrams at End-of-Message (or on early
         rejection/tempfail) for external metrics, logging, or threat-intelligence collectors.
-        Sessions from <code>trusted_networks</code> are always skipped, outbound and
-        SMTP-authenticated sessions are skipped by default (<code>ignore_outbound: true</code>),
-        and UDP write errors are ignored so telemetry never affects mail delivery.
+        Sessions from <code>trusted_networks</code> and non-public IP space (IANA reserved/RFC
+        1918, multicast, and US DoD blocks) are always skipped, outbound and SMTP-authenticated
+        sessions are skipped by default (<code>ignore_outbound: true</code>), and UDP write errors
+        are ignored so telemetry never affects mail delivery.
       </p>
       <p>
         Each datagram consists of a 24-byte header (<code>GM</code> magic bytes, version
@@ -1080,12 +1084,15 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
       key: "file:/etc/gomilterd/keys/telemetry.key"
       fields:
         smtp.remote-ip: true
-        conn.flags: true
-        smtp.helo: true
+        conn.port: true                         # Local MTA port (e.g., 25, 465, 587)
         smtp.rdns: true
+        smtp.helo: true
+        conn.protocol: true                     # SMTP protocol (e.g., ESMTP, ESMTPS, ESMTPA)
         conn.tls_version: true
         smtp.mailfrom: true                     # Domain only (no local-part)
-        header.from: true                       # Domain only; omitted if identical to smtp.mailfrom</code></pre>
+        header.from: true                       # Domain only; omitted if identical to smtp.mailfrom
+        header.reply-to: true                   # Domain only; omitted if identical to header.from
+        conn.flags: true</code></pre>
 
       <p><strong>Module Parameters</strong></p>
       <table class="data-table">
@@ -1120,7 +1127,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>dest</code></td><td>string</td><td><em>(Required)</em></td><td>One or more <code>host:port</code> UDP endpoints separated by commas, spaces, or tabs.</td></tr>
           <tr><td><code>key_id</code></td><td>uint32</td><td><code>0</code></td><td>Unsigned 32-bit key identifier stamped into the packet header for receiver-side key lookup.</td></tr>
           <tr><td><code>key</code></td><td>string</td><td><em>(Required)</em></td><td>Shared HMAC-SHA256 secret (minimum 16 bytes). Supports <code>file:/path/to/key</code>, <code>env:VAR</code>, or a literal string; even-length hex strings of 32+ characters are automatically hex-decoded.</td></tr>
-          <tr><td><code>fields</code></td><td>map</td><td><em>(All <code>true</code>)</em></td><td>Per-target boolean toggles for <code>smtp.remote-ip</code>, <code>conn.flags</code>, <code>smtp.helo</code>, <code>smtp.rdns</code>, <code>conn.tls_version</code>, <code>smtp.mailfrom</code>, and <code>header.from</code>. Only domains (never local-parts or message content) are transmitted.</td></tr>
+          <tr><td><code>fields</code></td><td>map</td><td><em>(All <code>true</code>)</em></td><td>Per-target boolean toggles for <code>smtp.remote-ip</code>, <code>conn.port</code>, <code>smtp.rdns</code>, <code>smtp.helo</code>, <code>conn.protocol</code>, <code>conn.tls_version</code>, <code>smtp.mailfrom</code>, <code>header.from</code>, <code>header.reply-to</code>, and <code>conn.flags</code>. Only domains (never local-parts or message content) are transmitted.</td></tr>
         </tbody>
       </table>
 
@@ -1156,7 +1163,7 @@ milter_protocol = 6
 # Required Macros
 milter_connect_macros = j i _ &#123;daemon_name&#125; &#123;daemon_port&#125; &#123;client_name&#125; &#123;client_ptr&#125; &#123;client_resolve&#125;
 milter_helo_macros = s &#123;tls_version&#125; &#123;cipher&#125; &#123;cipher_bits&#125; &#123;cert_authority&#125; &#123;cert_subject&#125; &#123;cert_issuer&#125;
-milter_mail_macros = i f &#123;auth_type&#125; &#123;auth_authen&#125; &#123;auth_author&#125; &#123;auth_method&#125;
+milter_mail_macros = i f r &#123;auth_type&#125; &#123;auth_authen&#125; &#123;auth_author&#125; &#123;auth_method&#125;
 milter_rcpt_macros = i &#123;rcpt_addr&#125; &#123;rcpt_domain&#125;</code></pre>
 
       <p>
@@ -1189,7 +1196,7 @@ submissions inet n      -       y       -       -       smtpd
       <pre><code>dnl Expose required macros per SMTP phase
 define(`confMILTER_MACROS_CONNECT', `j, _, &#123;daemon_name&#125;, &#123;daemon_port&#125;, &#123;if_name&#125;, &#123;if_addr&#125;, &#123;client_name&#125;, &#123;client_ptr&#125;, &#123;client_resolve&#125;')dnl
 define(`confMILTER_MACROS_HELO', `&#123;tls_version&#125;, &#123;cipher&#125;, &#123;cipher_bits&#125;, &#123;cert_subject&#125;, &#123;cert_issuer&#125;')dnl
-define(`confMILTER_MACROS_ENVFROM', `i, &#123;auth_type&#125;, &#123;auth_authen&#125;, &#123;auth_ssf&#125;, &#123;auth_author&#125;, &#123;mail_mailer&#125;, &#123;mail_host&#125;, &#123;mail_addr&#125;')dnl
+define(`confMILTER_MACROS_ENVFROM', `i, r, &#123;auth_type&#125;, &#123;auth_authen&#125;, &#123;auth_ssf&#125;, &#123;auth_author&#125;, &#123;mail_mailer&#125;, &#123;mail_host&#125;, &#123;mail_addr&#125;')dnl
 define(`confMILTER_MACROS_ENVRCPT', `&#123;rcpt_mailer&#125;, &#123;rcpt_host&#125;, &#123;rcpt_addr&#125;')dnl
 
 dnl Attach GoMilterD (F=T tempfails on outage; timeouts exceed message_timeout_ms)

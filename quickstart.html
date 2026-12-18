@@ -131,7 +131,7 @@ milter_protocol = 6
 
 milter_connect_macros = j i _ &#123;daemon_name&#125; &#123;daemon_port&#125; &#123;client_name&#125; &#123;client_ptr&#125; &#123;client_resolve&#125;
 milter_helo_macros = s &#123;tls_version&#125; &#123;cipher&#125; &#123;cipher_bits&#125; &#123;cert_authority&#125; &#123;cert_subject&#125; &#123;cert_issuer&#125;
-milter_mail_macros = i f &#123;auth_type&#125; &#123;auth_authen&#125; &#123;auth_author&#125; &#123;auth_method&#125;
+milter_mail_macros = i f r &#123;auth_type&#125; &#123;auth_authen&#125; &#123;auth_author&#125; &#123;auth_method&#125;
 milter_rcpt_macros = i &#123;rcpt_addr&#125; &#123;rcpt_domain&#125;</code></pre>
       <pre><code>sudo postfix reload</code></pre>
 
@@ -149,7 +149,7 @@ milter_rcpt_macros = i &#123;rcpt_addr&#125; &#123;rcpt_domain&#125;</code></pre
       </p>
       <pre><code>define(`confMILTER_MACROS_CONNECT', `j, _, &#123;daemon_name&#125;, &#123;daemon_port&#125;, &#123;if_name&#125;, &#123;if_addr&#125;, &#123;client_name&#125;, &#123;client_ptr&#125;, &#123;client_resolve&#125;')dnl
 define(`confMILTER_MACROS_HELO', `&#123;tls_version&#125;, &#123;cipher&#125;, &#123;cipher_bits&#125;, &#123;cert_subject&#125;, &#123;cert_issuer&#125;')dnl
-define(`confMILTER_MACROS_ENVFROM', `i, &#123;auth_type&#125;, &#123;auth_authen&#125;, &#123;auth_ssf&#125;, &#123;auth_author&#125;, &#123;mail_mailer&#125;, &#123;mail_host&#125;, &#123;mail_addr&#125;')dnl
+define(`confMILTER_MACROS_ENVFROM', `i, r, &#123;auth_type&#125;, &#123;auth_authen&#125;, &#123;auth_ssf&#125;, &#123;auth_author&#125;, &#123;mail_mailer&#125;, &#123;mail_host&#125;, &#123;mail_addr&#125;')dnl
 define(`confMILTER_MACROS_ENVRCPT', `&#123;rcpt_mailer&#125;, &#123;rcpt_host&#125;, &#123;rcpt_addr&#125;')dnl
 
 INPUT_MAIL_FILTER(`gomilterd', `S=local:/run/gomilterd/gomilterd.sock, F=T, T=C:10s;S:10s;R:15s;E:15s')dnl
