@@ -69,6 +69,7 @@
         <div class="docs-nav-title">Integration &amp; Info</div>
         <ul>
           <li><a href="#mta-integration">Postfix &amp; Sendmail</a></li>
+          <li><a href="#outbound-header-stripping">Stripping <code>DNSBL-Results</code></a></li>
           <li><a href="#migration">Migrating (<code>convert.py</code>)</a></li>
           <li><a href="#standards">Standards &amp; References</a></li>
           <li><a href="#artwork">Artwork &amp; Trademark</a></li>
@@ -127,6 +128,7 @@ originating_ports:
 resolvers:
   - "127.0.0.1:53"
 timeout_ms: 3000
+message_timeout_ms: 10000
 
 trusted_networks:
   - "127.0.0.0/8"
@@ -208,6 +210,12 @@ pre_flight_verbose: false</code></pre>
             <td>Default timeout in milliseconds for DNS queries.</td>
           </tr>
           <tr>
+            <td><code>message_timeout_ms</code></td>
+            <td>int</td>
+            <td><code>10000</code></td>
+            <td>Overall per-message time budget in milliseconds shared across all module DNS and HTTP lookups (prevents slow remote DNS from stacking timeouts and tying up worker connections; canceled immediately if the client aborts or quits).</td>
+          </tr>
+          <tr>
             <td><code>trusted_networks</code></td>
             <td>list</td>
             <td><code>[]</code></td>
@@ -235,7 +243,7 @@ pre_flight_verbose: false</code></pre>
         <li><code>enabled</code>: Boolean (<code>true</code> by default if the module block is present).</li>
         <li><code>resolvers</code> &amp; <code>timeout_ms</code>: Override the global DNS settings for that specific module.</li>
         <li><code>pre_flight_check</code> &amp; <code>pre_flight_verbose</code>: Override the global startup check behavior.</li>
-        <li><code>actions</code>: Used by authentication and ClamAV modules to map evaluation outcomes (such as <code>fail</code>, <code>softfail</code>, <code>permerror</code>, or <code>temperror</code>) to a milter disposition (<code>"none"</code>, <code>"reject"</code>, <code>"tempfail"</code>, <code>"quarantine"</code>, or <code>"discard"</code>). Any unspecified outcome defaults to <code>"none"</code>. (By contrast, the <code>dnsbl</code> module uses separate <code>result</code> and <code>action</code> fields per rule.)</li>
+        <li><code>actions</code>: Used by authentication and ClamAV modules to map evaluation outcomes (such as <code>fail</code>, <code>softfail</code>, <code>permerror</code>, or <code>temperror</code>) to a milter disposition (<code>"none"</code>, <code>"reject"</code>, <code>"tempfail"</code>, <code>"quarantine"</code>, or <code>"discard"</code>). Unspecified outcomes default to <code>"none"</code> (except ClamAV's <code>fail</code>, which defaults to <code>"tempfail"</code>). (By contrast, the <code>dnsbl</code> module uses separate <code>result</code> and <code>action</code> fields per rule.)</li>
       </ul>
 
       <h3 id="iprev">IPRev Module (<code>iprev</code>)</h3>
@@ -364,12 +372,13 @@ pre_flight_verbose: false</code></pre>
   max_signatures: 3
   apply_results: "eom"
   allow_sha1: false                    # RFC 8301 deprecates rsa-sha1
-  must_be_signed: []                   # Sender From: domains that must pass DKIM
+  allow_body_length: false             # RFC 6376 &sect;8.2: disallow l= body length tags by default
+  must_be_signed: []                   # Sender From: domains that must pass aligned DKIM
 
   # Result-to-Action Mapping ("none", "reject", "tempfail", "quarantine", or "discard")
   actions:
     fail: "none"
-    policy: "none"                     # e.g., deprecated rsa-sha1
+    policy: "none"                     # e.g., deprecated rsa-sha1 or disallowed l= tag
     no_signature: "none"
     permerror: "none"
     temperror: "none"
@@ -379,6 +388,7 @@ pre_flight_verbose: false</code></pre>
   sign: true
   sign_authenticated: true
   sign_trusted: true
+  require_auth_match: true             # Require &#123;auth_authen&#125; to match key domain or allowed_users
   canonicalization: "relaxed/relaxed"  # "header/body": "simple" or "relaxed"
   sign_headers:
     - "From"
@@ -401,7 +411,10 @@ pre_flight_verbose: false</code></pre>
       file: "/etc/gomilterd/dkim/example.pem"
     - domain: "customer.net"
       selector: "x"
-      file: "/etc/gomilterd/dkim/customer.pem"</code></pre>
+      file: "/etc/gomilterd/dkim/customer.pem"
+      allowed_users:                   # Optional: restrict which &#123;auth_authen&#125; users may sign
+        - "@customer.net"
+        - "relay-bot@example.com"</code></pre>
 
       <table class="data-table">
         <thead>
@@ -421,21 +434,23 @@ pre_flight_verbose: false</code></pre>
           <tr><td><code>max_signatures</code></td><td>int</td><td><code>3</code></td><td>Maximum <code>DKIM-Signature</code> headers verified per message.</td></tr>
           <tr><td><code>apply_results</code></td><td>string</td><td><code>"eom"</code></td><td>SMTP phase to enforce verification actions.</td></tr>
           <tr><td><code>allow_sha1</code></td><td>bool</td><td><code>false</code></td><td>Allows verification of deprecated <code>rsa-sha1</code> signatures. When <code>false</code> (RFC 8301), <code>rsa-sha1</code> signatures return <code>dkim=policy (rsa-sha1 deprecated)</code>.</td></tr>
-          <tr><td><code>must_be_signed</code></td><td>list</td><td><code>[]</code></td><td>Sender <code>From:</code> domains that must carry a passing DKIM signature; messages from listed domains without a valid signature are rejected.</td></tr>
+          <tr><td><code>allow_body_length</code></td><td>bool</td><td><code>false</code></td><td>Allows verification of signatures containing the <code>l=</code> body-length tag. When <code>false</code> (RFC 6376 &sect;8.2), signatures with <code>l=</code> return <code>dkim=policy (l= tag not allowed)</code> to prevent body-append attacks.</td></tr>
+          <tr><td><code>must_be_signed</code></td><td>list</td><td><code>[]</code></td><td>Sender <code>From:</code> domains that must carry a passing DKIM signature <strong>aligned with the <code>From:</code> domain</strong>; messages from listed domains without an aligned passing signature are rejected.</td></tr>
           <tr><td><code>actions</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Maps DKIM outcomes (<code>fail</code>, <code>policy</code>, <code>no_signature</code>, <code>permerror</code>, <code>temperror</code>, <code>signature_error</code>) to milter actions (<code>none</code>, <code>reject</code>, <code>tempfail</code>, <code>quarantine</code>, <code>discard</code>). Unspecified results default to <code>none</code>.</td></tr>
           <tr><td><code>sign</code></td><td>bool</td><td><code>false</code></td><td>Enables outbound DKIM signing.</td></tr>
           <tr><td><code>sign_authenticated</code></td><td>bool</td><td><code>true</code></td><td>Signs mail submitted by SMTP-authenticated clients.</td></tr>
           <tr><td><code>sign_trusted</code></td><td>bool</td><td><code>true</code></td><td>Signs mail originating from <code>trusted_networks</code>.</td></tr>
+          <tr><td><code>require_auth_match</code></td><td>bool</td><td><code>true</code></td><td>For authenticated (non-trusted) sessions, requires <code>&#123;auth_authen&#125;</code> to match the signing key's domain (or <code>allowed_users</code> if specified) so users cannot obtain signatures for other hosted domains. Bare usernames without <code>@domain</code> are permitted only on single-domain configs unless listed in <code>allowed_users</code>.</td></tr>
           <tr><td><code>canonicalization</code></td><td>string</td><td><code>"simple/simple"</code></td><td>Header/body canonicalization mode (<code>"simple"</code> or <code>"relaxed"</code> for each, e.g., <code>"relaxed/relaxed"</code> or <code>"relaxed/simple"</code>).</td></tr>
           <tr><td><code>sign_headers</code></td><td>list</td><td><em>RFC 6376 set</em></td><td>List of header names included in outbound <code>DKIM-Signature</code> headers.</td></tr>
           <tr><td><code>oversign_headers</code></td><td>list</td><td><code>[]</code></td><td>Headers signed one additional time to prevent downstream header-injection attacks.</td></tr>
           <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges eligible for outbound signing when <code>sign_trusted</code> is enabled.</td></tr>
-          <tr><td><code>keys</code></td><td>list</td><td><code>[]</code></td><td>Signing key definitions; each entry requires <code>domain</code>, <code>selector</code>, and <code>file</code> (PEM private key path).</td></tr>
+          <tr><td><code>keys</code></td><td>list</td><td><code>[]</code></td><td>Signing key definitions; each entry requires <code>domain</code>, <code>selector</code>, and <code>file</code> (PEM private key path), and optionally accepts <code>allowed_users</code> (exact <code>&#123;auth_authen&#125;</code> usernames or <code>@domain</code> wildcards).</td></tr>
         </tbody>
       </table>
 
       <p><strong>Generating &amp; Deploying Signing Keys:</strong><br>
-      Both <code>dkim</code> and <code>arc</code> support PEM-encoded <strong>RSA</strong> (2048-bit recommended) and <strong>Ed25519</strong> (RFC 8463) private keys.</p>
+      The <code>dkim</code> module supports PEM-encoded <strong>RSA</strong> (2048-bit recommended) and <strong>Ed25519</strong> (RFC 8463) private keys; the <code>arc</code> module supports <strong>RSA</strong> private keys.</p>
       <p><strong>RSA (2048-bit):</strong></p>
       <pre><code># 1. Generate a 2048-bit RSA private key
 openssl genrsa -out /etc/gomilterd/dkim/example.pem 2048
@@ -445,7 +460,7 @@ chmod 600 /etc/gomilterd/dkim/example.pem
 openssl rsa -in /etc/gomilterd/dkim/example.pem -pubout -outform PEM</code></pre>
       <p>Publish the base64 public key (everything between <code>BEGIN PUBLIC KEY</code> and <code>END PUBLIC KEY</code>, stripped of newlines) as a DNS TXT record at <code>&lt;selector&gt;._domainkey.&lt;domain&gt;</code>:</p>
       <pre><code>mail._domainkey.example.com.  IN  TXT  "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..."</code></pre>
-      <p><strong>Ed25519 (RFC 8463):</strong></p>
+      <p><strong>Ed25519 (RFC 8463, DKIM):</strong></p>
       <pre><code># 1. Generate an Ed25519 private key (PKCS#8 PEM)
 openssl genpkey -algorithm ED25519 -out /etc/gomilterd/dkim/example-ed25519.pem
 chmod 600 /etc/gomilterd/dkim/example-ed25519.pem
@@ -460,6 +475,8 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
         Evaluates DMARC alignment (RFC 7489) against the <code>From</code> header domain using
         results collected from the <code>spf</code> and <code>dkim</code> modules, honoring the
         sending domain's published <code>adkim=</code> and <code>aspf=</code> alignment tags.
+        Optionally writes per-message evaluation records for out-of-band aggregate report
+        generation in OpenDMARC <code>HistoryFile</code> format, JSONL format, or both.
       </p>
       <pre><code>dmarc:
   enabled: true
@@ -468,8 +485,12 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
   ignore_authenticated: true
   ignore_outbound: true
   required_headers: false                # Enforce RFC 5322 &sect;3.6 header count requirements
-  reject_multi_value_from: false
+  reject_multi_value_from: true          # Reject multiple From headers or differing From domains
   reject_string: "rejected by DMARC policy for %s"
+
+  # Aggregate Report Logging (reopened on SIGHUP for log rotation)
+  history_file: ""                       # OpenDMARC-compatible HistoryFile path (e.g., "/var/lib/gomilterd/dmarc.hist")
+  report_log: ""                         # JSONL event log path (e.g., "/var/lib/gomilterd/dmarc.jsonl")
 
   # Inherits global trusted_networks if omitted
   trusted_networks:
@@ -501,8 +522,10 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>false</code></td><td>Skips DMARC evaluation for SMTP-authenticated clients.</td></tr>
           <tr><td><code>ignore_outbound</code></td><td>bool</td><td><code>true</code></td><td>Skips DMARC evaluation for outbound/originating sessions (detected via <code>mode</code>, submission ports, <code>originating_daemons</code>, local injection, or <code>trusted_networks</code>).</td></tr>
           <tr><td><code>required_headers</code></td><td>bool</td><td><code>false</code></td><td>Rejects messages that violate RFC 5322 &sect;3.6 header count requirements.</td></tr>
-          <tr><td><code>reject_multi_value_from</code></td><td>bool</td><td><code>false</code></td><td>Rejects messages containing multiple <code>From:</code> addresses with differing domains.</td></tr>
+          <tr><td><code>reject_multi_value_from</code></td><td>bool</td><td><code>true</code></td><td>Rejects messages containing multiple <code>From:</code> headers or multiple <code>From:</code> addresses with differing domains at End-of-Headers. If set to <code>false</code> (or if <code>From:</code> is missing/unparseable), DMARC evaluates as <code>permerror</code> and invokes <code>actions.permerror</code> instead of skipping.</td></tr>
           <tr><td><code>reject_string</code></td><td>string</td><td><code>"rejected by DMARC policy for %s"</code></td><td>Custom SMTP rejection message; <code>%s</code> is replaced with the <code>From</code> domain.</td></tr>
+          <tr><td><code>history_file</code></td><td>string</td><td><code>""</code></td><td>Optional path to append OpenDMARC-compatible <code>HistoryFile</code> records for <code>opendmarc-import</code> / <code>opendmarc-reports</code>. Reopened cleanly on <code>SIGHUP</code>.</td></tr>
+          <tr><td><code>report_log</code></td><td>string</td><td><code>""</code></td><td>Optional path to append structured JSONL DMARC evaluation events for custom or native aggregate report generators. Reopened cleanly on <code>SIGHUP</code>.</td></tr>
           <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges exempt from DMARC evaluation.</td></tr>
           <tr><td><code>ignore_domains</code></td><td>list</td><td><code>[]</code></td><td>Sender <code>From:</code> domains exempt from DMARC evaluation.</td></tr>
           <tr><td><code>actions</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Maps DMARC outcomes (<code>fail</code>, <code>permerror</code>, <code>temperror</code>) to milter actions (<code>policy</code>, <code>none</code>, <code>reject</code>, <code>quarantine</code>, <code>tempfail</code>). <code>"policy"</code> enforces the domain's published <code>p=</code>/<code>sp=</code> directive; unspecified results default to <code>none</code> (header-only by default).</td></tr>
@@ -525,6 +548,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
   seal: true
   seal_authenticated: true
   seal_trusted: true
+  require_auth_match: true             # Require &#123;auth_authen&#125; to match key domain or allowed_users
   canonicalization: "relaxed/relaxed"  # "header/body": "simple" or "relaxed"
   seal_headers:
     - "From"
@@ -541,7 +565,8 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
   keys:
     - domain: "example.com"
       selector: "arc2026"
-      file: "/etc/gomilterd/arc/example.pem"</code></pre>
+      file: "/etc/gomilterd/arc/example.pem"
+      allowed_users: []                # Optional: restrict which &#123;auth_authen&#125; users may seal</code></pre>
 
       <table class="data-table">
         <thead>
@@ -559,12 +584,13 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>min_key_bits</code></td><td>int</td><td><code>1024</code></td><td>Minimum RSA public key size accepted during ARC verification.</td></tr>
           <tr><td><code>seal</code></td><td>bool</td><td><code>false</code></td><td>Enables outbound ARC sealing for forwarded/mailing-list messages.</td></tr>
           <tr><td><code>seal_authenticated</code></td><td>bool</td><td><code>true</code></td><td>Seals mail submitted by SMTP-authenticated clients.</td></tr>
-          <tr><td><code>seal_trusted</code></td><td>bool</td><td><code>true</code></td><td>Seals mail originating from <code>trusted_networks</code>.</td></tr>
+          <tr><td><code>seal_trusted</code></td><td>bool</td><td><code>true</code></td><td>Seals mail originating from <code>trusted_networks</code> (falls back to the primary key <code>keys[0]</code> for gateway/forwarder mode when <code>From:</code> does not match a configured key domain).</td></tr>
+          <tr><td><code>require_auth_match</code></td><td>bool</td><td><code>true</code></td><td>For authenticated (non-trusted) sessions, requires <code>&#123;auth_authen&#125;</code> to match the sealing key's domain (or <code>allowed_users</code> if specified) and disables fallback to <code>keys[0]</code>.</td></tr>
           <tr><td><code>canonicalization</code></td><td>string</td><td><code>"simple/simple"</code></td><td>Header/body canonicalization mode (<code>"simple"</code> or <code>"relaxed"</code> for each).</td></tr>
           <tr><td><code>seal_headers</code></td><td>list</td><td><em>RFC 8617 set</em></td><td>List of header names covered by <code>ARC-Message-Signature</code>.</td></tr>
           <tr><td><code>oversign_headers</code></td><td>list</td><td><code>[]</code></td><td>Headers signed one additional time to prevent header injection.</td></tr>
           <tr><td><code>trusted_networks</code></td><td>list</td><td>Global</td><td>CIDR ranges eligible for outbound sealing when <code>seal_trusted</code> is enabled.</td></tr>
-          <tr><td><code>keys</code></td><td>list</td><td><code>[]</code></td><td>Sealing key definitions; each entry requires <code>domain</code>, <code>selector</code>, and <code>file</code> (PEM private key path).</td></tr>
+          <tr><td><code>keys</code></td><td>list</td><td><code>[]</code></td><td>Sealing key definitions; each entry requires <code>domain</code>, <code>selector</code>, and <code>file</code> (PEM RSA private key path), and optionally accepts <code>allowed_users</code> (exact <code>&#123;auth_authen&#125;</code> usernames or <code>@domain</code> wildcards).</td></tr>
         </tbody>
       </table>
 
@@ -617,7 +643,8 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
         from <code>gmail.com</code> local parts). Positive hits optionally trigger a
         <code>TXT</code> query for diagnostic context, and outcomes are recorded in a standardized
         <a href="https://datatracker.ietf.org/doc/draft-schneider-dnsbl-results/" target="_blank" rel="noopener"><code>DNSBL-Results</code></a> header for
-        downstream scoring engines.
+        downstream scoring engines. See <a href="#outbound-header-stripping">Stripping <code>DNSBL-Results</code> on Outbound Mail</a>
+        for removing this header when forwarded or relayed mail leaves your administrative authority.
       </p>
 
       <p><strong>Module Parameters</strong></p>
@@ -911,7 +938,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
       <pre><code>clamav:
   enabled: true
   socket: "unix:/var/run/clamav/clamd.ctl"   # "unix:/path/to/sock" or "tcp:127.0.0.1:3310"
-  add_header: "none"                         # "none", "add", or "replace" (X-Virus-Status)
+  add_header: "replace"                      # "none", "add", or "replace" (X-Virus-Status)
   reject_string: "Virus found: %v"           # %v = ClamAV signature name
   ignore_authenticated: false
   trusted_networks: []                       # Explicit bypass list (does not auto-skip global trusted_networks)
@@ -919,7 +946,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
   # Result-to-Action Mapping ("none", "reject", "tempfail", or "quarantine")
   actions:
     virus: "reject"
-    fail: "tempfail"
+    fail: "tempfail"                         # Defaults to "tempfail" (fail-closed)
 
   max_file_size: 26214400                    # 25 MB max streamed message size (0 = unlimited)
   dial_timeout_ms: 2000
@@ -938,11 +965,11 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
         <tbody>
           <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the ClamAV module.</td></tr>
           <tr><td><code>socket</code></td><td>string</td><td><em>(Required)</em></td><td><code>clamd</code> endpoint (<code>unix:/path/to/sock</code> or <code>tcp:host:port</code>).</td></tr>
-          <tr><td><code>add_header</code></td><td>string</td><td><code>"none"</code></td><td>Controls <code>X-Virus-Status</code> header injection: <code>"none"</code>, <code>"add"</code>, or <code>"replace"</code>.</td></tr>
+          <tr><td><code>add_header</code></td><td>string</td><td><code>"replace"</code></td><td>Controls <code>X-Virus-Status</code> header injection: <code>"none"</code>, <code>"add"</code>, or <code>"replace"</code>. In <code>"replace"</code> mode, any sender-supplied <code>X-Virus-Status</code> headers are stripped before stamping <code>Clean</code>, <code>Infected (&lt;sig&gt;)</code>, <code>Error</code>, or <code>Unscanned (size limit)</code>.</td></tr>
           <tr><td><code>reject_string</code></td><td>string</td><td><code>"Virus found: %v"</code></td><td>Custom SMTP rejection message; <code>%v</code> is replaced with the detected signature name.</td></tr>
           <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>false</code></td><td>Skips virus scanning for SMTP-authenticated clients.</td></tr>
           <tr><td><code>trusted_networks</code></td><td>list</td><td><code>[]</code></td><td>Explicit CIDR ranges exempt from virus scanning (does not automatically inherit global <code>trusted_networks</code>).</td></tr>
-          <tr><td><code>actions</code></td><td>map</td><td><code>&#123;&#125;</code></td><td>Maps scan outcomes (<code>virus</code>, <code>fail</code>) to milter actions (<code>none</code>, <code>reject</code>, <code>tempfail</code>, <code>quarantine</code>). Unspecified results default to <code>none</code>.</td></tr>
+          <tr><td><code>actions</code></td><td>map</td><td><code>&#123;"fail": "tempfail"&#125;</code></td><td>Maps scan outcomes (<code>virus</code>, <code>fail</code>) to milter actions (<code>none</code>, <code>reject</code>, <code>tempfail</code>, <code>quarantine</code>). <code>fail</code> defaults to <code>"tempfail"</code> (fail-closed on daemon errors or oversized messages); <code>virus</code> defaults to <code>"none"</code>.</td></tr>
           <tr><td><code>max_file_size</code></td><td>int</td><td><code>26214400</code></td><td>Maximum total message size in bytes to stream to <code>clamd</code> (<code>0</code> = unlimited).</td></tr>
           <tr><td><code>dial_timeout_ms</code></td><td>int</td><td><code>2000</code></td><td>Timeout in milliseconds when connecting to <code>clamd</code>.</td></tr>
           <tr><td><code>write_timeout_ms</code></td><td>int</td><td><code>5000</code></td><td>Timeout in milliseconds for each chunk write to <code>clamd</code>.</td></tr>
@@ -1030,10 +1057,11 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
 
       <h3 id="telemetry">Telemetry Module (<code>telemetry</code>)</h3>
       <p>
-        Emits lightweight, zero-PII, fire-and-forget UDP datagrams at End-of-Message for external
-        metrics, logging, or threat-intelligence collectors. Sessions from
-        <code>trusted_networks</code> are skipped, and UDP write errors are ignored so telemetry
-        never affects mail delivery.
+        Emits lightweight, zero-PII, fire-and-forget UDP datagrams at End-of-Message (or on early
+        rejection/tempfail) for external metrics, logging, or threat-intelligence collectors.
+        Sessions from <code>trusted_networks</code> are always skipped, outbound and
+        SMTP-authenticated sessions are skipped by default (<code>ignore_outbound: true</code>),
+        and UDP write errors are ignored so telemetry never affects mail delivery.
       </p>
       <p>
         Each datagram consists of a 24-byte header (<code>GM</code> magic bytes, version
@@ -1043,6 +1071,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
       </p>
       <pre><code>telemetry:
   enabled: true
+  ignore_outbound: true                         # Skip outbound and SMTP-authenticated sessions
   targets:
     - name: "collector-primary"
       enabled: true
@@ -1054,8 +1083,26 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
         conn.flags: true
         smtp.helo: true
         smtp.rdns: true
+        conn.tls_version: true
         smtp.mailfrom: true                     # Domain only (no local-part)
         header.from: true                       # Domain only; omitted if identical to smtp.mailfrom</code></pre>
+
+      <p><strong>Module Parameters</strong></p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the Telemetry module.</td></tr>
+          <tr><td><code>ignore_outbound</code></td><td>bool</td><td><code>true</code></td><td>Skips telemetry for outbound/originating and SMTP-authenticated sessions.</td></tr>
+          <tr><td><code>targets</code></td><td>list</td><td><code>[]</code></td><td>List of UDP collector endpoints to transmit telemetry datagrams to.</td></tr>
+        </tbody>
+      </table>
 
       <p><strong>Target Parameters (<code>targets[]</code>)</strong></p>
       <table class="data-table">
@@ -1073,7 +1120,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>dest</code></td><td>string</td><td><em>(Required)</em></td><td>One or more <code>host:port</code> UDP endpoints separated by commas, spaces, or tabs.</td></tr>
           <tr><td><code>key_id</code></td><td>uint32</td><td><code>0</code></td><td>Unsigned 32-bit key identifier stamped into the packet header for receiver-side key lookup.</td></tr>
           <tr><td><code>key</code></td><td>string</td><td><em>(Required)</em></td><td>Shared HMAC-SHA256 secret (minimum 16 bytes). Supports <code>file:/path/to/key</code>, <code>env:VAR</code>, or a literal string; even-length hex strings of 32+ characters are automatically hex-decoded.</td></tr>
-          <tr><td><code>fields</code></td><td>map</td><td><em>(All <code>true</code>)</em></td><td>Per-target boolean toggles for <code>smtp.remote-ip</code>, <code>conn.flags</code>, <code>smtp.helo</code>, <code>smtp.rdns</code>, <code>smtp.mailfrom</code>, and <code>header.from</code>. Only domains (never local-parts or message content) are transmitted.</td></tr>
+          <tr><td><code>fields</code></td><td>map</td><td><em>(All <code>true</code>)</em></td><td>Per-target boolean toggles for <code>smtp.remote-ip</code>, <code>conn.flags</code>, <code>smtp.helo</code>, <code>smtp.rdns</code>, <code>conn.tls_version</code>, <code>smtp.mailfrom</code>, and <code>header.from</code>. Only domains (never local-parts or message content) are transmitted.</td></tr>
         </tbody>
       </table>
 
@@ -1087,7 +1134,14 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
 
       <!-- 3. MTA Integration -->
       <h2 id="mta-integration">MTA Integration</h2>
-      <h3>Postfix</h3>
+      <p>
+        When using a Unix domain socket (default <code>socket_mode: "0660"</code>), ensure the MTA
+        user (e.g., <code>postfix</code> or <code>smmta</code>/<code>mail</code>) belongs to the
+        <code>gomilterd</code> group (or use a loopback TCP listener such as
+        <code>127.0.0.1:8899</code>).
+      </p>
+
+      <h3 id="postfix">Postfix</h3>
       <p>Add the following to <code>/etc/postfix/main.cf</code>:</p>
       <pre><code># Milter Socket Connection
 smtpd_milters = unix:/run/gomilterd/gomilterd.sock
@@ -1124,14 +1178,78 @@ submissions inet n      -       y       -       -       smtpd
         in <code>/etc/postfix/main.cf</code>.
       </div>
 
-      <h3>Sendmail</h3>
-      <p>Add the following to <code>/etc/mail/sendmail.mc</code>, rebuild <code>sendmail.cf</code>, and restart Sendmail:</p>
-      <pre><code>dnl Expose required macros across SMTP phases
-define(`confMILTER_MACROS', `i, s, f, &#123;daemon_name&#125;, &#123;daemon_port&#125;, &#123;client_addr&#125;, &#123;client_name&#125;, &#123;client_resolve&#125;, &#123;mail_addr&#125;, &#123;auth_type&#125;, &#123;auth_authen&#125;')
+      <h3 id="sendmail">Sendmail</h3>
+      <p>
+        Add the per-phase macro definitions and milter registration to
+        <code>/etc/mail/sendmail.mc</code>, rebuild <code>sendmail.cf</code>, and restart Sendmail.
+        Set the milter timeouts (<code>R:</code> and <code>E:</code>) above GoMilterD's
+        <code>message_timeout_ms</code> (default 10s), and use <code>F=T</code> to tempfail on a
+        milter outage (or omit <code>F=T</code> to fail open):
+      </p>
+      <pre><code>dnl Expose required macros per SMTP phase
+define(`confMILTER_MACROS_CONNECT', `j, _, &#123;daemon_name&#125;, &#123;daemon_port&#125;, &#123;if_name&#125;, &#123;if_addr&#125;, &#123;client_name&#125;, &#123;client_ptr&#125;, &#123;client_resolve&#125;')dnl
+define(`confMILTER_MACROS_HELO', `&#123;tls_version&#125;, &#123;cipher&#125;, &#123;cipher_bits&#125;, &#123;cert_subject&#125;, &#123;cert_issuer&#125;')dnl
+define(`confMILTER_MACROS_ENVFROM', `i, &#123;auth_type&#125;, &#123;auth_authen&#125;, &#123;auth_ssf&#125;, &#123;auth_author&#125;, &#123;mail_mailer&#125;, &#123;mail_host&#125;, &#123;mail_addr&#125;')dnl
+define(`confMILTER_MACROS_ENVRCPT', `&#123;rcpt_mailer&#125;, &#123;rcpt_host&#125;, &#123;rcpt_addr&#125;')dnl
 
-INPUT_MAIL_FILTER(`gomilterd', `S=local:/run/gomilterd/gomilterd.sock, T=R:4s')</code></pre>
+dnl Attach GoMilterD (F=T tempfails on outage; timeouts exceed message_timeout_ms)
+INPUT_MAIL_FILTER(`gomilterd', `S=local:/run/gomilterd/gomilterd.sock, F=T, T=C:10s;S:10s;R:15s;E:15s')dnl
+define(`confINPUT_MAIL_FILTERS', `gomilterd')dnl</code></pre>
       <pre><code>make -C /etc/mail
 sudo systemctl restart sendmail</code></pre>
+      <p>
+        Sendmail's standard submission daemon (port 587) sets <code>&#123;daemon_name&#125;=MSA</code>
+        via <code>DAEMON_OPTIONS(`Port=submission, Name=MSA, ...')</code>, which GoMilterD
+        automatically recognizes as outbound through the default
+        <code>originating_daemons: ["ORIGINATING", "MSA"]</code> and
+        <code>originating_ports: ["587", "465"]</code> settings.
+      </p>
+
+      <h3 id="outbound-header-stripping">Stripping <code>DNSBL-Results</code> on Outbound Mail</h3>
+      <p>
+        Per <a href="https://datatracker.ietf.org/doc/draft-schneider-dnsbl-results/" target="_blank" rel="noopener"><code>draft-schneider-dnsbl-results</code></a>,
+        the <code>DNSBL-Results</code> header is intended for internal consumption within your
+        Administrative Management Domain (ADMD). Directly submitted outbound mail is already exempt
+        from DNSBL stamping when <code>mode: "auto"</code> and
+        <code>dnsbl.ignore_outbound: true</code> are set, but <strong>forwarded or relayed mail</strong>
+        that entered your MX and is now leaving your authority should have
+        <code>DNSBL-Results</code> stripped so internal blocklist policies and feed names are not
+        exposed to external recipients.
+      </p>
+
+      <p><strong>Postfix (<code>smtp_header_checks</code>):</strong></p>
+      <p>
+        Use <code>smtp_header_checks</code> (which runs only on outbound <code>smtp(8)</code>
+        delivery, leaving local, <code>virtual</code>, and <code>lmtp</code> mailbox delivery
+        untouched). Add the following to <code>/etc/postfix/main.cf</code>:
+      </p>
+      <pre><code>smtp_header_checks = regexp:/etc/postfix/smtp_header_checks</code></pre>
+      <p>Create <code>/etc/postfix/smtp_header_checks</code>:</p>
+      <pre><code># Strip all DNSBL-Results headers when mail leaves our authority
+/^DNSBL-Results:/ IGNORE
+
+# Or strip only headers stamped by your own authserv_id:
+# /^DNSBL-Results:[[:space:]]*mx\.example\.com([[:space:];]|$)/ IGNORE</code></pre>
+      <pre><code>sudo postfix reload</code></pre>
+      <div class="callout">
+        <strong>Internal Relays in Postfix:</strong> If your gateway forwards mail to an internal
+        mailstore over the <code>relay</code> transport and you want to preserve
+        <code>DNSBL-Results</code> between internal hops, override
+        <code>-o smtp_header_checks=</code> on the <code>relay</code> service in
+        <code>/etc/postfix/master.cf</code>.
+      </div>
+
+      <p><strong>Sendmail:</strong></p>
+      <p>
+        Sendmail does not provide a native outbound-only header-deletion directive equivalent to
+        Postfix's <code>smtp_header_checks</code> <code>IGNORE</code> action. For directly submitted
+        outbound mail, GoMilterD's <code>mode: "auto"</code> with
+        <code>dnsbl.ignore_outbound: true</code> already avoids stamping <code>DNSBL-Results</code>.
+        If a Sendmail host forwards or relays external inbound mail back out of your authority,
+        either set <code>dnsbl.dnsbl_results: false</code> on pure forwarding relays or strip
+        <code>DNSBL-Results</code> on the outbound delivery path using a header-rewriting milter
+        (such as <code>MIMEDefang</code>).
+      </p>
 
       <!-- 4. Migrating Existing Milters -->
       <h2 id="migration">Migrating Existing Milters (<code>convert.py</code>)</h2>
@@ -1209,7 +1327,8 @@ python3 convert.py --mta sendmail --sendmail-mc /etc/mail/sendmail.mc -o gomilte
           <strong><code>SIGHUP</code>:</strong> Reloads <code>gomilterd.yaml</code> atomically
           without dropping active connections. New connections immediately receive the updated
           configuration snapshot; if <code>network</code> or <code>address</code> changed, the
-          listener rebinds seamlessly.
+          listener rebinds seamlessly. Also reopens DMARC <code>history_file</code> and
+          <code>report_log</code> files cleanly for log rotation.
         </li>
         <li>
           <strong><code>SIGINT</code> / <code>SIGTERM</code>:</strong> Initiates a graceful shutdown

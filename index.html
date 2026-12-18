@@ -141,7 +141,7 @@
             <tr>
               <td><code>dmarc</code></td>
               <td>RFC 7489</td>
-              <td>Evaluates domain <code>adkim</code>/<code>aspf</code> alignment against <code>From</code> using collected SPF and DKIM results</td>
+              <td>Evaluates domain <code>adkim</code>/<code>aspf</code> alignment against <code>From</code> with optional OpenDMARC <code>HistoryFile</code> &amp; JSONL report logging</td>
             </tr>
             <tr>
               <td><code>arc</code></td>
@@ -151,12 +151,12 @@
             <tr>
               <td><code>bimi</code></td>
               <td>BIMI Group</td>
-              <td>Speculative <code>BIMI-Selector</code> lookups at EOH with VMC validation and <code>BIMI-Location</code> stamping</td>
+              <td>Validates <code>BIMI-Selector</code> records and VMCs at EOM after enforcing DMARC passes, stamping <code>BIMI-Location</code></td>
             </tr>
             <tr>
               <td><code>dnsbl</code></td>
               <td><a href="https://datatracker.ietf.org/doc/draft-schneider-dnsbl-results/" target="_blank" rel="noopener"><code>DNSBL-Results</code></a></td>
-              <td>Async IPv4/IPv6/domain/hash lookups, commercial <code>&#123;key&#125;</code> redaction, and <code>DNSBL-Results</code> headers</td>
+              <td>Async IPv4/IPv6/domain/hash lookups, drop-in YAML includes, commercial <code>&#123;key&#125;</code> redaction, and <code>DNSBL-Results</code> headers</td>
             </tr>
             <tr>
               <td><code>clamav</code></td>
@@ -176,7 +176,7 @@
             <tr>
               <td><code>telemetry</code></td>
               <td>UDP / Protobuf + HMAC</td>
-              <td>Zero-PII, UDP datagrams with HMAC-SHA256 authentication</td>
+              <td>Zero-PII UDP datagrams with HMAC-SHA256 authentication</td>
             </tr>
           </tbody>
         </table>
