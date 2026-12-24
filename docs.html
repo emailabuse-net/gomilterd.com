@@ -225,7 +225,7 @@ pre_flight_verbose: false</code></pre>
             <td><code>pre_flight_check</code></td>
             <td>bool</td>
             <td><code>false</code></td>
-            <td>Validates resolvers, key files, and sockets on startup/reload.</td>
+            <td>Validates DNS resolvers, published DKIM/ARC public keys, and sockets on startup/reload.</td>
           </tr>
           <tr>
             <td><code>pre_flight_verbose</code></td>
@@ -519,7 +519,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the DMARC module.</td></tr>
           <tr><td><code>auth_results</code></td><td>bool</td><td><code>true</code></td><td>Records DMARC evaluation outcomes in <code>Authentication-Results</code>.</td></tr>
           <tr><td><code>trace</code></td><td>bool</td><td><code>false</code></td><td>Injects <code>X-DMARC-Trace</code> headers with lookup diagnostics.</td></tr>
-          <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>false</code></td><td>Skips DMARC evaluation for SMTP-authenticated clients.</td></tr>
+          <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>true</code></td><td>Skips DMARC evaluation for SMTP-authenticated clients.</td></tr>
           <tr><td><code>ignore_outbound</code></td><td>bool</td><td><code>true</code></td><td>Skips DMARC evaluation for outbound/originating sessions (detected via <code>mode</code>, submission ports, <code>originating_daemons</code>, local injection, or <code>trusted_networks</code>).</td></tr>
           <tr><td><code>required_headers</code></td><td>bool</td><td><code>false</code></td><td>Rejects messages that violate RFC 5322 &sect;3.6 header count requirements.</td></tr>
           <tr><td><code>reject_multi_value_from</code></td><td>bool</td><td><code>true</code></td><td>Rejects messages containing multiple <code>From:</code> headers or multiple <code>From:</code> addresses with differing domains at End-of-Headers. If set to <code>false</code> (or if <code>From:</code> is missing/unparseable), DMARC evaluates as <code>permerror</code> and invokes <code>actions.permerror</code> instead of skipping.</td></tr>
@@ -983,7 +983,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
       <h3 id="greylist">Greylist Module (<code>greylist</code>)</h3>
       <p>
         Maintains a 32-shard, FNV-1a hashed in-memory triplet store
-        <code>(Client IP, MAIL FROM, RCPT TO)</code> with randomized eviction sampling to defer
+        <code>(Client IP, MAIL FROM, RCPT TO)</code> with sampled priority eviction to defer
         unknown senders with a <code>451 4.7.1</code> temporary failure. Connections matching
         <code>trusted_networks</code>, <code>ignore_domains</code>, authenticated sessions
         (<code>ignore_authenticated</code>), or outbound sessions (<code>ignore_outbound</code>)
@@ -1021,7 +1021,7 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
           <tr><td><code>enabled</code></td><td>bool</td><td><code>true</code></td><td>Enables or disables the Greylist module.</td></tr>
           <tr><td><code>delay_seconds</code></td><td>int</td><td><code>300</code></td><td>Minimum retry wait time in seconds before a triplet is accepted.</td></tr>
           <tr><td><code>expire_seconds</code></td><td>int</td><td><code>2592000</code></td><td>Triplet retention window in seconds (default 30 days).</td></tr>
-          <tr><td><code>max_records</code></td><td>int</td><td><code>500000</code></td><td>Maximum in-memory triplets before randomized eviction sampling triggers.</td></tr>
+          <tr><td><code>max_records</code></td><td>int</td><td><code>500000</code></td><td>Maximum in-memory triplets before sampled priority eviction triggers (evicting expired entries first, then oldest pending, then oldest passed).</td></tr>
           <tr><td><code>ipv4_prefix</code></td><td>int</td><td><code>24</code></td><td>CIDR prefix length applied to IPv4 client addresses before triplet hashing.</td></tr>
           <tr><td><code>ipv6_prefix</code></td><td>int</td><td><code>64</code></td><td>CIDR prefix length applied to IPv6 client addresses before triplet hashing.</td></tr>
           <tr><td><code>ignore_authenticated</code></td><td>bool</td><td><code>true</code></td><td>Bypasses greylisting for SMTP-authenticated clients.</td></tr>
@@ -1133,10 +1133,29 @@ openssl pkey -in /etc/gomilterd/dkim/example-ed25519.pem -pubout -outform DER | 
 
       <h3 id="custom-modules">Custom Modules</h3>
       <p>
-        Integrating custom modules is straightforward. GoMilterD handles the milter protocol and
-        session lifecycle so each module can focus strictly on its own logic. A
-        <code>skeleton.go</code> file is included in the <code>main</code> package demonstrating the
-        interface functions required for any custom module.
+        Custom modules live in <code>package gomilterd</code> and implement <code>MilterModule</code>
+        (<code>Name</code>, <code>IsEnabled</code>, <code>Actions</code>, <code>Events</code>,
+        <code>StageConfig</code>, <code>CommitConfig</code>, <code>CompileConfig</code>, and
+        <code>NewSession(SessionManager) ModuleSession</code>).
+      </p>
+      <p>
+        Session handlers implement <code>ModuleSession</code> (<code>Name</code>,
+        <code>Config</code>, <code>Reset</code>, <code>ResetMessage</code>) without embedding a base
+        struct&mdash;the daemon dispatches SMTP phases and lifecycle callbacks via optional
+        single-method interfaces, so a custom session only implements the hooks it actually uses:
+      </p>
+      <ul>
+        <li><strong>SMTP Phases:</strong> <code>OnSessionConnect</code>, <code>OnSessionHelo</code>, <code>OnSessionMailFrom</code>, <code>OnSessionRcptTo</code>, <code>OnSessionHeader</code>, <code>OnSessionEndOfHeaders</code>, <code>OnSessionBodyChunk</code>, <code>OnSessionEndOfMessage</code>, <code>OnSessionAbort</code>, <code>OnSessionQuit</code></li>
+        <li><strong>Lifecycle &amp; Cross-Module Hooks:</strong> <code>Drain</code> (cancels in-flight async lookups before reset), <code>OnDisposition</code> (notified when another module rejects/tempfails/quarantines), <code>AppendAuthResult</code> (contributes tokens to <code>Authentication-Results</code>), and <code>PreFlightCheck</code> (optional startup validation on <code>MilterModule</code>)</li>
+      </ul>
+      <p>
+        Access session state, macros (<code>sm.Macros()</code>), headers
+        (<code>sm.GetRawHeader</code>, <code>sm.GetHeaders</code>, <code>sm.ChangeHeader</code>,
+        <code>sm.InsertHeader</code>, <code>sm.AddHeader</code>), shared body hashes
+        (<code>sm.RequestBodyHash</code>, <code>sm.BodyHash</code>), and peer modules
+        (<code>sm.GetModule</code>) through <code>SessionManager</code>. See
+        <code>skeleton.go</code> for a minimal reference implementation and register your module
+        with the daemon at startup.
       </p>
 
       <!-- 3. MTA Integration -->
